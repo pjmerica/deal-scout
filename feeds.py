@@ -146,7 +146,13 @@ def _tidy_store_name(s: str) -> str:
     return s
 
 
-def sd_store(encoded: str, desc: str) -> str:
+# Slickdeals files Gap Inc.'s sister stores under the parent's slug: every Old Navy deal had the store "Gap" and every
+# Banana Republic Factory deal "Gap Factory" (2026-11-30). The description or title names the real store.
+SD_SISTERS = {"gap": [("old navy", "Old Navy"), ("banana republic", "Banana Republic"), ("athleta", "Athleta")],
+              "gap-factory": [("banana republic", "Banana Republic Factory")]}
+
+
+def sd_store(encoded: str, desc: str, title: str = "") -> str:
     """Store for a Slickdeals item: the outclick store slug, named as the description names it when the two agree."""
     m = SD_SLUG.search(encoded or "")
     slug = m.group(1) if m else ""
@@ -154,6 +160,9 @@ def sd_store(encoded: str, desc: str) -> str:
     named = _tidy_store_name(h.group(1)) if h else ""
     if named.lower() in SD_HAS_STOP:
         named = ""
+    for words, store in SD_SISTERS.get(slug, []):
+        if words in named.lower() or words in title.lower():
+            return store
     if slug:
         if slug in SLUG_NAMES:
             return SLUG_NAMES[slug]
@@ -174,7 +183,11 @@ LINK_STORES = {"amazon": "Amazon", "walmart": "Walmart", "target": "Target", "be
                "rei": "REI", "dickssportinggoods": "Dick's Sporting Goods", "zappos": "Zappos", "gap": "Gap",
                "oldnavy": "Old Navy", "jcrew": "J.Crew", "llbean": "L.L.Bean", "landsend": "Lands' End",
                "gamestop": "GameStop", "staples": "Staples", "wayfair": "Wayfair", "jcpenney": "JCPenney",
-               "ulta": "Ulta", "sephora": "Sephora", "underarmour": "Under Armour", "levi": "Levi's"}
+               "ulta": "Ulta", "sephora": "Sephora", "underarmour": "Under Armour", "levi": "Levi's",
+               "gapfactory": "Gap Factory"}
+# Gap Inc.'s sister stores live on its subdomains (oldnavy.gap.com, bananarepublicfactory.gapfactory.com)
+LINK_SUBSTORES = {"oldnavy": "Old Navy", "bananarepublic": "Banana Republic", "athleta": "Athleta",
+                  "bananarepublicfactory": "Banana Republic Factory"}
 
 
 def store_from_link(link: str) -> str:
@@ -186,6 +199,8 @@ def store_from_link(link: str) -> str:
     label = parts[-2] if len(parts) >= 2 else ""
     if label == "co" and len(parts) >= 3:  # amazon.co.uk
         label = parts[-3]
+    if label in ("gap", "gapfactory") and len(parts) >= 3 and parts[-3] in LINK_SUBSTORES:
+        return LINK_SUBSTORES[parts[-3]]
     return LINK_STORES.get(label, "")
 
 
@@ -239,7 +254,7 @@ def parse_feed(content: bytes, source: str, kind: str, boost: float) -> list[Ite
         if r_el is not None:
             it.store = r_el.get_text(strip=True)
         if not it.store and it.thread_id:
-            it.store = sd_store(encoded, clean_text(desc_raw, 200))
+            it.store = sd_store(encoded, clean_text(desc_raw, 200), title)
         if not it.store:
             it.store = store_from_link(link)
         if _alnum(it.store) == _alnum(source):  # TechBargains' own roundups name itself as the vendor

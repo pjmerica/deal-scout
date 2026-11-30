@@ -9,6 +9,30 @@ Live site: https://pjmerica.github.io/deal-scout/ · Repo: pjmerica/deal-scout
 
 ---
 
+## 2026-11-30
+
+### Fix: Old Navy and Banana Republic deals labelled "Gap"; a weight bench counted as clothing
+Seen on the live site on Cyber Monday:
+- **Store names.** Every Slickdeals Old Navy deal showed the store "Gap", and every Banana Republic Factory deal
+  showed "Gap Factory". Slickdeals files Gap Inc.'s sister stores under the parent's store slug.
+  - `feeds.sd_store` now takes the real store from the description or title when the slug is `gap` or `gap-factory`
+    (`SD_SISTERS`).
+  - `store_from_link` reads Gap Inc.'s subdomains: oldnavy.gap.com, bananarepublic.gap.com, athleta.gap.com and
+    bananarepublicfactory.gapfactory.com.
+- **Clothing check.** "Reebok Heavy Duty Flat Bench" counted as clothing, because Reebok is a clothing brand. It was
+  filed under Clothing & Shoes and scored with the clothing multiplier.
+  - The clothing false-positive list now covers the rest of the home-gym equipment: flat, incline and adjustable
+    benches, Smith machines, power towers and cages, walking pads, ellipticals, spin bikes, pull-up bars, dip
+    stations, bumper plates, cable machines, Pilates reformers and home gyms.
+  - A bare "bench" is left out of the list, since Bench is also a clothing brand. Reformer grip socks and spin-bike
+    shoes stay clothing.
+- Tests: `test_slickdeals_store_names` (extended), `test_store_from_gap_subdomains`,
+  `test_gym_equipment_is_not_clothing`.
+
+Ops note: the owner's PC slept from 16:51 Nov 27 to 17:21 Nov 30 (local time), so `DealScout-Refresh` missed 145
+runs. In that time GitHub's scheduler ran `scout.yml` only every 6 to 10 hours, and the live data was 646 minutes old
+when the PC woke. The PC task can only fill gaps while the PC is awake. A refresh was started by hand at 17:31.
+
 ## 2026-11-27
 
 ### Fix: jackets crowded every other watched item off the page

@@ -598,6 +598,32 @@ def test_slickdeals_store_names():
     assert sd_store("", "Woot! has ...") == "Woot"
     assert sd_store("", "Black Friday has arrived early") == ""
     assert sd_store("", "Use promocode SNL3LS64 at checkout") == ""
+    # Slickdeals files Gap Inc.'s sister stores under "gap" / "gap-factory" (2026-11-30)
+    assert sd_store(slug("gap"), "", "50% to 60% Off Everything: Old Navy Cyber Monday Sale") == "Old Navy"
+    assert sd_store(slug("gap"), "Old Navy [oldnavy.gap.com] has ...") == "Old Navy"
+    assert sd_store(slug("gap"), "", "Banana Republic ( Not Factory) Cyber Event 40% Off") == "Banana Republic"
+    assert sd_store(slug("gap-factory"), "", "Banana republic factory 85% off with stackable codes") == \
+        "Banana Republic Factory"
+    assert sd_store(slug("gap"), "Gap [gap.com] has 50% off ...", "Gap Cyber Monday: 50% Off") == "Gap"
+    assert sd_store(slug("gap-factory"), "", "60% Off or More: Gap Factory Cyber Monday Sale") == "Gap Factory"
+
+
+def test_store_from_gap_subdomains():
+    from feeds import store_from_link
+    assert store_from_link("https://oldnavy.gap.com/browse/product.do?pid=1") == "Old Navy"
+    assert store_from_link("https://bananarepublic.gap.com/x") == "Banana Republic"
+    assert store_from_link("https://bananarepublicfactory.gapfactory.com/x") == "Banana Republic Factory"
+    assert store_from_link("https://www.gapfactory.com/x") == "Gap Factory"
+    assert store_from_link("https://www.gap.com/x") == "Gap"
+
+
+def test_gym_equipment_is_not_clothing():
+    for t in ["Reebok Heavy Duty Flat Bench – 600 lb Capacity, $37.84 @Walmart",
+              "Nike Adjustable Bench $199", "Under Armour Pull-Up Bar $25"]:
+        assert not mk(t).is_clothing, t
+    for t in ["Bench Men's Puffer Jacket $40", "Pilates Reformer Grip Socks 4-Pack $12",
+              "Peloton Spin Bike Shoes $90"]:
+        assert mk(t).is_clothing, t
 
 
 def test_slickdeals_store_from_feed():

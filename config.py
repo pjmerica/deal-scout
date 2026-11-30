@@ -526,6 +526,13 @@ CLOTHING_FALSE_POSITIVE = [
     r"\bdumbbells?\b", r"\bkettlebells?\b", r"\bbarbells?\b(?! apparel)", r"\bweight (?:plates?|sets?|bench(?:es)?)\b",
     r"\b(?:squat|power) racks?\b", r"\btreadmills?\b", r"\browing machines?\b", r"\bexercise bikes?\b",
     r"\byoga mats?\b", r"\bresistance bands?\b", r"\bsquat pad\b",
+    # "Reebok Heavy Duty Flat Bench" was clothing (Reebok is a clothing brand), 2026-11-30. Not a bare "bench":
+    # Bench is also a clothing brand.
+    r"\b(?:workout|exercise|flat|incline|decline|adjustable|utility|olympic|fid) bench(?:es)?\b", r"\bsmith machines?\b",
+    r"\bpower (?:towers?|cages?)\b", r"\bsquat stands?\b", r"\bwalking pads?\b", r"\bellipticals?\b",
+    r"\b(?:spin|stationary|indoor cycling|recumbent) bikes?\b(?! (?:grip )?(?:socks?|shoes?|shorts?))",
+    r"\bpull[- ]?up (?:bars?|stations?)\b", r"\bdip stations?\b", r"\bbumper plates?\b", r"\bcable machines?\b",
+    r"\bpilates reformers?\b(?! (?:grip )?socks?)", r"\bhome gyms?\b",
     # "Quince Ceramic Nonstick Cookware" (2026-11-26: Quince is a clothing brand that also sells kitchenware)
     r"\bcookware\b", r"\bnon-?stick\b", r"\bskillets?\b", r"\bdutch ovens?\b", r"\b(?:frying|sauce) ?pans?\b",
     # garment words in other senses, seen on the live site 2026-11-18 (compression leg massager, thermal printer,
