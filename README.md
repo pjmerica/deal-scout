@@ -5,8 +5,8 @@ sales. The owner asked for it on 2026-12-10: "drop anything where the stated dat
 archive the deals to use as benchmarks".
 
 This branch is written only by the `archive` and `final-snapshot` jobs in `.github/workflows/scout.yml` on `main`.
-The code that builds the records is `archive.py` on `main`. Files here are added, never rewritten or deleted, and the
-branch is protected against force-pushes and deletion.
+The code that builds the records is `archive.py` on `main`. Record files are added, never rewritten or deleted (only
+this README is edited), and the branch is protected against force-pushes and deletion.
 
 ## Layout
 
@@ -49,7 +49,17 @@ Fields with empty or default values are left out, as on the page.
 A brand's homepage promo banner, archived when it `ended` (its stated date passed while the banner stayed up), was
 `replaced` by another promo, or was `removed` (the banner came down while the store was still readable). Fields:
 `store`, `domain`, `url`, `text`, `first_seen`, `last_seen`, `ended`, `pct`, `code`. The store's individual sale items
-are archived as deal records.
+are archived as deal records. `last_seen` is the time of the last page that showed the promo. It is left out when that
+isn't known (from the second file on).
+
+## Known issues
+
+- **The first file's promos** (`deals/2026-12/2026-12-10T1539Z.jsonl`): before the archive, Deal Scout never noted when
+  a banner came down. So that first run also archived every banner that had come down or changed since Nov 18: 114 of
+  its 115 `removed` and 4 of its 9 `replaced` promo records. All of them got `last_seen` 2026-12-10T03:33, which is wrong
+  for those 118. They were last seen at some build between `first_seen` and then. The previous page
+  (`backfill/deals-2026-12-10.json`, `brand_sales`) shows which promos were really up at 03:33. Its deal records are
+  not affected. Records are never rewritten, so the file stays as written.
 
 ## The backfill history
 
