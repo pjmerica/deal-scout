@@ -216,7 +216,8 @@ def test_fake_sale_lowers_score():
 
 def test_stack_matching():
     import stacks
-    st = {"macys": {"name": "Macy's", "rakuten": "10%", "rpct": 10.0}, "saksfifthavenue": {"name": "Saks"},
+    st = {"macys": {"name": "Macy's", "cash": [{"portal": "Rakuten", "rate": "10%", "pct": 10.0}]},
+          "saksfifthavenue": {"name": "Saks"},
           "saksoff5th": {"name": "Saks OFF 5TH"}, "nordstrom": {"name": "Nordstrom", "offers": [{"label": "Amex Offer"}]}}
     assert stacks.match(st, ["Macy's"]) == "macys"
     assert stacks.match(st, ["Nordstrom"]) == "nordstrom"
@@ -225,6 +226,40 @@ def test_stack_matching():
     it = Item(title="Macy's: Coat 50% off", link="x", source="T", kind="deal", store="Macy's")
     stacks.apply(st, [it], [])
     assert it.stack == "macys" and it.stack_pts > 0
+    assert "Stacks with Rakuten 10% cash back" in it.reasons
+
+
+def test_stack_cash_back_from_both_portals():
+    # Card Scout's cards.json portals[]: one row per store with each portal's rate; the best rate leads
+    import json
+    import stacks
+    rk = lambda rate, pct, slug: {"rate": rate, "pct": pct, "url": f"https://www.rakuten.com/shop/{slug}", "elevated": False}
+    bf = lambda rate, pct, slug: {"rate": rate, "pct": pct, "url": f"https://www.befrugal.com/store/{slug}/", "elevated": pct > 10}
+    cards = {"portals": [
+        {"store": "Old Navy", "query": "Old Navy", "rakuten": rk("2%", 2.0, "oldnavy"), "befrugal": bf("12%", 12.0, "oldnavy")},
+        {"store": "Macy's", "query": "Macy's", "rakuten": rk("6%", 6.0, "macys"), "befrugal": bf("6%", 6.0, "macys")},
+        {"store": "Gap", "query": "Gap", "befrugal": bf("8%", 8.0, "gap")},                  # only one portal has it
+        {"store": "adidas", "query": "adidas", "rakuten": rk("Up to 10%", 10.0, "adidas"), "befrugal": bf("10%", 10.0, "adidas")},
+        {"store": "Zara", "query": "Zara", "rakuten": rk("None", 0.0, "zara"), "befrugal": bf("None", 0.0, "zara")},
+    ], "rakuten": [{"store": "Old Navy", "rate": "2%", "pct": 2.0, "url": "u"}], "news": []}
+    real = stacks.fetch
+    try:
+        stacks.fetch = lambda url, retries=0: json.dumps(cards).encode()
+        st, status = stacks.load("https://example.com/card-scout/")
+        assert status["ok"] and "zara" not in st  # no cash back anywhere: no entry
+        assert [(c["portal"], c["rate"], c["elev"]) for c in st["oldnavy"]["cash"]] == [("BeFrugal", "12%", True), ("Rakuten", "2%", False)]
+        assert [c["portal"] for c in st["macys"]["cash"]] == ["Rakuten", "BeFrugal"]  # a tie keeps Rakuten first
+        assert [c["portal"] for c in st["gap"]["cash"]] == ["BeFrugal"]
+        assert [c["portal"] for c in st["adidas"]["cash"]] == ["BeFrugal", "Rakuten"]  # flat 10% beats "Up to 10%"
+        it = Item(title="Old Navy: Puffer $25", link="x", source="T", kind="deal", store="Old Navy")
+        stacks.apply(st, [it], [])
+        assert it.stack_pts == 4.0 and "Stacks with BeFrugal 12% cash back" in it.reasons
+        # an older cards.json without portals[] still gives the Rakuten rate
+        stacks.fetch = lambda url, retries=0: json.dumps({"rakuten": cards["rakuten"], "news": []}).encode()
+        st, _ = stacks.load("https://example.com/card-scout/")
+        assert st["oldnavy"]["cash"] == [{"portal": "Rakuten", "rate": "2%", "pct": 2.0, "url": "u", "elev": False}]
+    finally:
+        stacks.fetch = real
 
 
 def test_strip_tracking():
@@ -726,11 +761,19 @@ def test_gym_offers_from_gym_sites():
 
 def test_gym_deals_watch_and_filters():
     import gyms
+    from datetime import datetime, timezone
     g = {"name": "JCC Manhattan", "urls": ["https://mmjccm.org/fall"], "nyc": "Upper West Side (334 Amsterdam Ave)",
          "courts": "two courts"}
-    it = gyms.gym_item(g, "https://mmjccm.org/fall", "Don't miss this limited time offer. Join the JCC Health Club or "
-                                                    "Pool by November 30 and save $180 with no initiation!")
-    assert it.expires.startswith("2026-12-01T04:59")  # "join ... by November 30"
+    offer = "Don't miss this limited time offer. Join the JCC Health Club or Pool by November 30 and save $180 with no initiation!"
+    real_now = gyms.NOW
+    try:  # the page is read "now": pin the clock (this test failed every build from Dec 2, once Nov 30 had passed)
+        gyms.NOW = datetime(2026, 11, 25, 17, 0, tzinfo=timezone.utc)
+        it = gyms.gym_item(g, "https://mmjccm.org/fall", offer)
+        assert it.expires.startswith("2026-12-01T04:59")  # "join ... by November 30"
+        gyms.NOW = datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc)
+        assert gyms.gym_item(g, "https://mmjccm.org/fall", offer).expires == ""  # read after Nov 30: no end date
+    finally:
+        gyms.NOW = real_now
     scoring.classify(it)
     scoring.score_deal(it)
     assert it.watch == ["Gym deals"]

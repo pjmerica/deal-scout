@@ -184,6 +184,10 @@ const DATA = /*__DATA__*/null;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const items=(DATA&&DATA.items)||[];
 const STACKS=(DATA&&DATA.stacks)||{};
+// Cash-back badges from Card Scout: st.cash = [{portal,rate,pct,url,elev}], best rate first. Cards show the best one
+// (the tooltip lists every portal); brand cards show all.
+const cashBadges=(st,n)=>{const c=(st&&st.cash)||[]; const all=c.map(x=>`${x.portal} ${x.rate}`).join(', ');
+  return c.slice(0,n).map(x=>`<a class="b stack" href="${esc(x.url)}" target="_blank" rel="noopener" title="Cash back at ${esc(st.name)}: ${esc(all)} (from Card Scout)">💸 ${esc(x.portal)} ${esc(x.rate)}${x.elev?' ↑':''}</a>`);};
 for(const i of items){ // payload omits empty/default fields; restore them once
   for(const k of ['reasons','warnings','gender','brands','clothing_tags','flags','codes','watch','watch_tags']) if(!i[k]) i[k]=[];
   if(!i.sources) i.sources=[i.source];
@@ -333,14 +337,14 @@ function itemHTML(i){
   else if(i.kind==='deal'&&i.category&&i.category!=='Other') badges.push(`<span class="b">${esc(i.category)}</span>`);
   i.gender.slice(0,2).forEach(g=>badges.push(`<span class="b">${g==='Everyone'?'Men &amp; Women':esc(g)}</span>`));
   const st=i.stack&&STACKS[i.stack];
-  if(st&&st.rakuten) badges.push(`<a class="b stack" href="${esc(st.rurl)}" target="_blank" rel="noopener" title="Rakuten cash back at ${esc(st.name)} (from Card Scout)">💸 Rakuten ${esc(st.rakuten)}${st.elev?' ↑':''}</a>`);
+  badges.push(...cashBadges(st,1));
   if(st&&st.offers) st.offers.slice(0,1).forEach(o=>badges.push(`<a class="b stack" href="${esc(o.link)}" target="_blank" rel="noopener" title="${esc(o.title)}">💳 ${esc(o.label)}</a>`));
   const codes=i.codes.length?`<div class="codes">${i.codes.map(codeBtn).join('')}</div>`:'';
   const seen=seenInfo(i);
   const note=(i.price_note&&!/^Same price since/.test(i.price_note)?`<p class="pnote" title="From Deal Scout's own price history for this item">📈 ${esc(i.price_note)}</p>`:'')
     +(seen?`<p class="pnote" title="Brand-store items: since Deal Scout first saw this markdown. Other deals: when the deal was posted.">🕒 ${esc(seen)}</p>`:'')
     +(i.where?`<p class="pnote" title="Checked on the gym's own site">📍 ${esc(i.where)}</p>`:'');
-  const why=i.reasons.filter(r=>!/^\d+% off$/.test(r)&&!/^Stacks with Rakuten| (?:Offer|Deal|offer|deal) at /.test(r)).slice(0,3).map(r=>`<li>${esc(r)}</li>`).join('')+i.warnings.slice(0,2).map(w=>`<li class="w">${esc(w)}</li>`).join('');
+  const why=i.reasons.filter(r=>!/^\d+% off$/.test(r)&&!/^Stacks with .+ cash back$| (?:Offer|Deal|offer|deal) at /.test(r)).slice(0,3).map(r=>`<li>${esc(r)}</li>`).join('')+i.warnings.slice(0,2).map(w=>`<li class="w">${esc(w)}</li>`).join('');
   const price=i.price!=null?`<span class="price">${money(i.price)}${i.orig_price&&i.orig_price>i.price?`<s>${money(i.orig_price)}</s>`:''}</span>`:'';
   const img=i.image?`<div class="imgbox"><img loading="lazy" decoding="async" src="${esc(i.image)}" alt="" referrerpolicy="no-referrer" onerror="this.parentNode.remove()"></div>`:'';
   const src=i.sources.length>1?`${esc(i.source)} +${i.sources.length-1}`:esc(i.source);
@@ -527,7 +531,7 @@ function renderBrands(main){
       <h3>${esc(s.store)} ${s.baseline<=15?'<span class="b tier">Rarely discounts</span>':''} ${s.promo_new?'<span class="b new">NEW promo</span>':''}</h3>
       ${s.promo?`<div class="promo">${esc(s.promo)}${s.promo_code?` ${codeBtn(s.promo_code)}`:''}${(()=>{const e=endInfo(s.promo_ends); return e?` <span class="b ends${e.soon?' soon':''}">⏰ ${esc(e.txt)}</span>`:'';})()}</div>`:''}
       ${(()=>{const st=s.stack&&STACKS[s.stack]; if(!st) return ''; const parts=[];
-        if(st.rakuten) parts.push(`<a class="b stack" href="${esc(st.rurl)}" target="_blank" rel="noopener">💸 Rakuten ${esc(st.rakuten)}${st.elev?' ↑':''}</a>`);
+        parts.push(...cashBadges(st,2));
         (st.offers||[]).slice(0,2).forEach(o=>parts.push(`<a class="b stack" href="${esc(o.link)}" target="_blank" rel="noopener" title="${esc(o.title)}">💳 ${esc(o.label)}</a>`));
         return parts.length?`<div class="badges">${parts.join('')}</div>`:'';})()}
       <div class="bstats">${s.on_sale?`<span><b>${countFor(s)}</b> ${state.gender==='all'?'':esc(G_LABEL[state.gender].toLowerCase())+'\'s '}items on sale</span><span>typical <b>${s.median_pct}%</b> off</span><span>up to <b>${s.max_pct}%</b></span>`:'<span>Sale items not readable right now</span>'}</div>
@@ -553,7 +557,7 @@ function renderHow(main){
     ['Gym deals','Gyms post their membership offers on their own sites, not on deal sites, so each run reads about 30 gym pages (NYC gyms and studios, gyms with basketball courts, and a few national chains) and keeps the offer line a gym is advertising, such as "50% off first two months + $0 join fee". A line counts only if it names an occasion (Black Friday, holiday, New Year, "sale ends ...") and terms ($0 down, % off, free month, buy 10 get 10). The 📍 line says where the NYC locations and basketball courts are, from the gyms’ own sites. Gym-membership posts from the deal sites are included too; home-gym equipment is its own Watching item. Offers can be limited to some locations or new members, so check the gym’s terms.'],
     ['Fake-sale detector','Deal Scout records every brand-store item\'s price and "original" price on each run. If the original price was raised after we first saw it (inflate-then-discount), or the item was cheaper at some point in the last 14 days, the deal gets an amber warning and a lower score. Each item also shows its tracked price range.'],
     ['Promo codes','Codes are pulled from deal text ("use promo code EARLYBF", "w/ code BFCM26") and from brands\' homepage banners. Tap a code to copy it.'],
-    ['Stack hints','Rakuten cash back and recent card-linked offers (Amex, Chase, Capital One…) at the same store come from the companion site Card Scout. They show as 💸 and 💳 badges and add a small score bonus.'],
+    ['Stack hints','Cash back from shopping portals and recent card-linked offers (Amex, Chase, Capital One…) at the same store come from the companion site Card Scout. Card Scout reads Rakuten and BeFrugal; a deal shows the higher rate (hover it to see both), and brand cards show both. They show as 💸 and 💳 badges, and the best rate adds a small score bonus.'],
     ['Clothing bias',`Clothing scores are multiplied by ${DATA.clothing_multiplier} with a flat bonus added. Tiers are percentiles: Exceptional is the top 3%, Great the top 12%, Good the top 35%.`],
   ];
   const s=[...DATA.sources].sort((a,b)=>b.ok-a.ok||b.count-a.count);

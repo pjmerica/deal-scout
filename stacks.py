@@ -2,10 +2,12 @@
 Stack hints from the companion site Card Scout (separate repo).
 
 At build time we read Card Scout's published cards.json and index, per store:
-  - the current Rakuten cash-back rate (if above 0%), and whether it's elevated
+  - cash back from each shopping portal Card Scout reads (Rakuten, BeFrugal; `portals[]`, or the
+    older `rakuten[]` list if `portals` is missing), above 0%, best rate first, and whether it's elevated
   - up to 2 recent card-linked offers / portal deals naming that store (Amex/Chase/Capital One...)
-Deals and brand sales at a matching store get small badges ("Rakuten 10%", "Amex Offer") and a
-small score bonus (cash back is real money). If Card Scout is unreachable, nothing changes.
+Deals and brand sales at a matching store get small badges ("BeFrugal 12%", "Amex Offer") and a
+small score bonus from the best portal rate (cash back is real money). If Card Scout is unreachable,
+nothing changes.
 """
 from __future__ import annotations
 
@@ -16,8 +18,9 @@ from feeds import fetch
 
 ISSUERS = [(r"amex|american express", "Amex Offer"), (r"\bchase\b", "Chase Offer"),
            (r"capital one", "Capital One Offer"), (r"\bciti\b", "Citi Offer"),
-           (r"bankamerideals|bank of america", "BofA Deal"), (r"rakuten|topcashback|shopback|portal", "Portal deal")]
+           (r"bankamerideals|bank of america", "BofA Deal"), (r"rakuten|befrugal|topcashback|shopback|portal", "Portal deal")]
 MAX_OFFER_AGE_DAYS = 14
+PORTALS = [("rakuten", "Rakuten"), ("befrugal", "BeFrugal")]  # cards.json portals[] keys -> label
 
 
 def norm(s: str) -> str:
@@ -38,11 +41,15 @@ def load(base_url: str) -> tuple[dict, dict]:
     except ValueError:
         return {}, status
     stacks: dict[str, dict] = {}
-    for r in d.get("rakuten", []):
-        if (r.get("pct") or 0) <= 0:
-            continue
-        e = stacks.setdefault(norm(r["store"]), {"name": r["store"]})
-        e.update(rakuten=r["rate"], rpct=r["pct"], rurl=r["url"], elev=bool(r.get("elevated")))
+    rows = d.get("portals") or [{"store": r["store"], "rakuten": r} for r in d.get("rakuten", [])]
+    for row in rows:
+        cash = [{"portal": label, "rate": row[key]["rate"], "pct": row[key]["pct"], "url": row[key]["url"],
+                 "elev": bool(row[key].get("elevated"))}
+                for key, label in PORTALS if row.get(key) and (row[key].get("pct") or 0) > 0]
+        if cash:
+            # best first; on a tie a flat rate beats "Up to", then Rakuten first (stable sort)
+            cash.sort(key=lambda c: (-c["pct"], c["rate"].lower().startswith("up to")))
+            stacks.setdefault(norm(row["store"]), {"name": row["store"]})["cash"] = cash
     for n in d.get("news", []):
         if n.get("card_category") != "Shopping & Card-Linked Offers" or not n.get("retailers"):
             continue
@@ -82,9 +89,10 @@ def apply(stacks: dict, items, brand_sales: list[dict]) -> int:
             continue
         e = stacks[k]
         it.stack = k
-        if e.get("rpct"):
-            it.stack_pts += min(4.0, e["rpct"] * 0.4)
-            it.reasons.append(f"Stacks with Rakuten {e['rakuten']} cash back")
+        if e.get("cash"):
+            best = e["cash"][0]
+            it.stack_pts += min(4.0, best["pct"] * 0.4)
+            it.reasons.append(f"Stacks with {best['portal']} {best['rate']} cash back")
         if e.get("offers"):
             it.stack_pts += 2.0
             it.reasons.append(f"{e['offers'][0]['label']} at {e['name']}")

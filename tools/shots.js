@@ -1,6 +1,6 @@
 // Real-browser check of BOTH live sites (Deal Scout + Card Scout) via headless Chrome/Edge over the
 // DevTools protocol (no puppeteer needed; Node 18+ has fetch + WebSocket built in).
-// It loads each site, clicks every tab and the Women filter, records JS exceptions/console errors,
+// It loads each site, clicks every tab (Card Scout's Transfer and Bank bonuses tabs since 2026-12-09) and the Women filter, records JS exceptions/console errors,
 // horizontal overflow and broken images, and saves desktop (1440px) + phone (390px) screenshots.
 //
 // Usage (Windows example; any Chromium works):
@@ -92,16 +92,21 @@ async function main() {
   await go(process.env.CS_URL || 'https://pjmerica.github.io/card-scout/');
   await metrics('CS desktop Offers');
   await shot('cs-1-offers');
-  for (const t of ['news', 'cashback', 'playbook', 'how']) {
+  for (const t of ['news', 'cashback', 'transfers', 'bank', 'playbook', 'how']) {
     await click(`#tabs button[data-tab="${t}"]`);
     await metrics('CS desktop tab ' + t);
-    if (t === 'news' || t === 'cashback') await shot('cs-2-' + t);
+    if (['news', 'cashback', 'transfers', 'bank'].includes(t)) await shot('cs-2-' + t);
   }
   await click('#tabs button[data-tab="offers"]');
   await viewport(390, 844, true);
   await sleep(800);
   await metrics('CS mobile Offers');
   await shot('cs-3-mobile-offers');
+  for (const t of ['cashback', 'bank']) {  // the two widest tables
+    await click(`#tabs button[data-tab="${t}"]`);
+    await metrics('CS mobile ' + t);
+    await shot('cs-4-mobile-' + t);
+  }
   report.push(['card-scout', c.errors.splice(0)]);
 
   for (const [site, errs] of report) console.log(`JS errors on ${site}:`, errs.length ? errs : 'none');

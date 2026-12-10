@@ -33,7 +33,7 @@ future changes").
 | Task | How |
 |---|---|
 | Run locally | `py -X utf8 deal_scout.py --open` (about 30–120 s). `--quick` skips brand stores and most searches |
-| Logic tests | `py -X utf8 tests/test_scoring.py` (63 regression tests, one per fixed bug or feature) |
+| Logic tests | `py -X utf8 tests/test_scoring.py` (67 regression tests, one per fixed bug or feature) |
 | Change log | Add an entry to `CHANGELOG.md` with every change (newest first; date, what, why; hash once committed) |
 | Page smoke test | `node tests/smoke.js site/index.html`: runs the page JS in a DOM stub, renders every tab × filter/gender variant, then **clicks every tab, chip, switch and button**. Fails on a throw, empty output, `undefined` or `NaN` |
 | Real-browser check | `tools/shots.js` (headless Chrome over CDP, both sites, desktop + phone screenshots). See its header for usage |
@@ -179,8 +179,11 @@ history.load (previous history.json from the live site)               ─┘    
 
 ## 7. Card Scout stack hints (`stacks.py`): a cross-repo contract
 
-Each build reads `https://pjmerica.github.io/card-scout/cards.json` and uses `rakuten[].store/rate/pct/url/elevated` and
-`news[].title/link/card_category/retailers/age_days/warnings`. Store names are matched by normalized name, with a
+Each build reads `https://pjmerica.github.io/card-scout/cards.json` and uses
+`portals[].store` with `portals[].rakuten` / `portals[].befrugal` → `rate/pct/url/elevated` (since 2026-12-09; it falls
+back to `rakuten[].store/rate/pct/url/elevated` if `portals` is missing) and
+`news[].title/link/card_category/retailers/age_days/warnings`. A deal's 💸 badge shows the best portal rate, and the
+tooltip lists every portal. Store names are matched by normalized name, with a
 prefix match only when it's unambiguous ("Saks" matches nothing because there are two Saks stores). If you change those fields
 in Card Scout, update `stacks.py` in the same change (Card Scout's HANDOFF §4b says the same).
 

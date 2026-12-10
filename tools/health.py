@@ -66,7 +66,7 @@ def check() -> tuple[list[str], list[str]]:
     if not c.get("runs_tracked"):
         notes.append("History was reset (the previous history.json couldn't be loaded); NEW/price signals restart.")
     if not c.get("stack_stores"):
-        notes.append("Card Scout stack data unavailable this run (no Rakuten/card-offer badges).")
+        notes.append("Card Scout stack data unavailable this run (no cash-back/card-offer badges).")
     return problems, notes
 
 

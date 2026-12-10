@@ -9,6 +9,30 @@ Live site: https://pjmerica.github.io/deal-scout/ · Repo: pjmerica/deal-scout
 
 ---
 
+## 2026-12-09
+
+### Fix: the site had not updated since Dec 1 (a test that read today's date)
+Every build from Dec 2 failed at the tests step (19 runs), so the live site kept Dec 1's deals and the "Site health"
+issue stayed open. The scraper was fine; only the test was wrong. `test_gym_deals_watch_and_filters` reads a gym page
+saying "join ... by November 30" and expected that end date, but `gyms.gym_item` dates the page "now". Once Nov 30 was
+more than a day past, `ends._date` correctly returned no end date, and the test failed. The test now pins the clock
+to Nov 25 (end date found) and to Dec 9 (no end date).
+
+### Cash-back badges use the better of Rakuten and BeFrugal
+Owner: "yeah do them". Card Scout added BeFrugal on 2026-12-08 and publishes both portals per store in `cards.json`
+`portals[]`. `stacks.load` now reads that list (falling back to `rakuten[]` if it's missing) and keeps each store's
+portals best rate first. On a tie, a flat rate beats "Up to", then Rakuten comes first.
+- Deal cards show the best rate ("💸 BeFrugal 12%"). The tooltip lists both portals. Brand cards show both.
+- The score bonus uses the best rate (still capped at 4 points), and the reason line names the portal. On Dec 9
+  BeFrugal paid more at 56 of the 76 stores with a badge, e.g. Old Navy 9.1% vs Rakuten 2%.
+- Stack entries in `deals.json` changed shape: `cash: [{portal, rate, pct, url, elev}]` replaces
+  `rakuten/rpct/rurl/elev`.
+- Test: `test_stack_cash_back_from_both_portals`; `test_stack_matching` uses the new shape.
+
+### `tools/shots.js`: Card Scout's new tabs
+It now clicks and screenshots Card Scout's Transfer bonuses and Bank bonuses tabs (added there on 2026-12-08), and
+the Cash back and Bank tabs at phone width. Run against both sites on Dec 9: no JS errors and no horizontal overflow.
+
 ## 2026-11-30
 
 ### Fix: Old Navy and Banana Republic deals labelled "Gap"; a weight bench counted as clothing

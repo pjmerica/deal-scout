@@ -77,7 +77,7 @@ audience counts only for storewide sales: a sweater at Macy's isn't unisex.
 - **Promo codes** (`codes.py`): codes are pulled from deal text ("use promo code EARLYBF", "w/ code BFCM26") and from brand
   homepage banners ("Code: EARLY"), and shown as copy buttons. Prose like "no code needed" or "zip code" is ignored.
 - **Stack hints** (`stacks.py`): each build reads Card Scout's published `cards.json`. Deals and brand sales at a store with
-  Rakuten cash back or a recent card-linked offer get 💸 and 💳 badges and a small score bonus. If Card Scout is down,
+  cash back (the better of Rakuten and BeFrugal) or a recent card-linked offer get 💸 and 💳 badges and a small score bonus. If Card Scout is down,
   nothing breaks.
 
 ## Breakage alerts
@@ -122,7 +122,7 @@ deals already over are dropped. About 1 in 4 deals has one; most deals never say
 | `history.py` | Run-to-run memory and the fake-sale detector |
 | `ends.py` | When a deal ends, from its own words |
 | `codes.py` | Promo-code extraction |
-| `stacks.py` | Card Scout stack hints (Rakuten and card-linked offers per store) |
+| `stacks.py` | Card Scout stack hints (Rakuten/BeFrugal cash back and card-linked offers per store) |
 | `tools/health.py` | Breakage alerts (the self-closing health issue) |
 | `tools/probe_stores.py` | Check candidate Shopify stores from CI before adding them (`gh workflow run probe.yml`) |
 | `tools/shots.js` | Real-browser check of both sites: headless Chrome screenshots, JS errors, overflow (see header) |
