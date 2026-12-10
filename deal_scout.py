@@ -280,7 +280,7 @@ def main() -> int:
     items = scoring.process(feed_items + shop_items + gym_items, dropped)
     history.apply(hist, items)
     history.flag_brand_picks(items, brand_sales)
-    promo_records = ARCHIVE.promos(hist, brand_sales)  # before apply_promos overwrites a replaced promo
+    promo_records = ARCHIVE.promos(hist, brand_sales, prev_page)  # before apply_promos overwrites a replaced promo
     history.apply_promos(hist, brand_sales)
     STACKS.apply(stack_data, items, brand_sales)
     scoring.score_all(items)

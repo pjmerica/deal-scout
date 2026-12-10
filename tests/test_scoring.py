@@ -617,12 +617,18 @@ def test_archive_brand_promos_once():
     run1 = [s("a.com", "Holiday 40% off"),                                                        # replaced
             s("b.com", promo_ended={"text": "Black Friday 40% off ends 11/30", "ends": "2026-12-01T04:59", "pct": 40}),
             s("c.com")]                                                                           # banner came down
-    recs = archive.promos(hist, run1)
+    # the previous page showed a.com's promo; c.com's banner had already come down before it (first archive run)
+    prev = {"generated": "2026-12-09T00:00:00+00:00", "items": [],
+            "brand_sales": [{"domain": "a.com", "promo": "30% off sitewide"}, {"domain": "c.com", "promo": ""}]}
+    recs = archive.promos(hist, run1, prev)
     history.apply_promos(hist, run1)
     got = {(r["domain"], r["reason"], r["text"]) for r in recs}
     assert got == {("a.com", "replaced", "30% off sitewide"), ("b.com", "replaced", "Black Friday 40% off"),
                    ("b.com", "ended", "Black Friday 40% off ends 11/30"), ("c.com", "removed", "25% off")}
-    assert next(r for r in recs if r["domain"] == "a.com")["first_seen"] == "2026-11-20T00:00"
+    by = {(r["domain"], r["reason"]): r for r in recs}
+    assert by[("a.com", "replaced")]["first_seen"] == "2026-11-20T00:00"
+    assert by[("a.com", "replaced")]["last_seen"] == "2026-12-09T00:00"  # on the previous page
+    assert "last_seen" not in by[("c.com", "removed")]  # not on it: when it came down is unknown
     # the next run sees the same pages: nothing new to archive
     hist["runs"].append("2026-12-10T00:00:00+00:00")
     run2 = [s("a.com", "Holiday 40% off"),

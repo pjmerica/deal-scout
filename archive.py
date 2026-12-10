@@ -121,14 +121,20 @@ def departures(prev: dict | None, items: list[Item], keep: list[Item], dropped: 
     return out
 
 
-def promos(hist: dict, summaries: list[dict]) -> list[dict]:
+def promos(hist: dict, summaries: list[dict], prev: dict | None = None) -> list[dict]:
     """Records for brand homepage promos that ended, were replaced or came down. Call BEFORE history.apply_promos,
-    which overwrites a replaced promo. Marks hist["promos"] so each promo is archived once."""
+    which overwrites a replaced promo. Marks hist["promos"] so each promo is archived once.
+    `last_seen` is the previous page's time when that page showed the promo, and left out when it didn't: the first
+    archive run (2026-12-10T1539Z) also caught up on banners that had come down since Nov 18, and gave them all the
+    previous build's time."""
     P = hist.setdefault("promos", {})
-    runs = hist.get("runs") or []
-    last_run = runs[-1][:16] if runs else ""
+    shown = {s.get("domain"): s.get("promo") for s in (prev or {}).get("brand_sales", [])}
+    prev_time = (prev or {}).get("generated", "")[:16]
     now16 = NOW.isoformat()[:16]
     out = []
+
+    def seen_last(dom, text):
+        return prev_time if shown.get(dom) == text else None
 
     def rec(s, text, first, reason, **extra):
         r = {"type": "promo", "reason": reason, "archived": now16, "store": s["store"], "domain": s["domain"],
@@ -146,18 +152,18 @@ def promos(hist: dict, summaries: list[dict]) -> list[dict]:
                 continue  # still up, already archived
             same = h and h.get("text") == ended["text"]
             if live_old and not same:
-                rec(s, h["text"], h.get("first"), "replaced", last_seen=last_run)
+                rec(s, h["text"], h.get("first"), "replaced", last_seen=seen_last(dom, h["text"]))
             first = h.get("first") if same else None
             rec(s, ended["text"], first, "ended", ended=ended["ends"], pct=ended.get("pct"), code=ended.get("code"),
                 last_seen=now16)
             P[dom] = {"text": ended["text"], "first": first or NOW.isoformat(), "ended": ended["ends"]}
         elif s.get("promo"):
             if live_old and h.get("text") != s["promo"]:
-                rec(s, h["text"], h.get("first"), "replaced", last_seen=last_run)
+                rec(s, h["text"], h.get("first"), "replaced", last_seen=seen_last(dom, h["text"]))
             elif h and h.get("gone") and h.get("text") == s["promo"]:
                 h.pop("gone")  # the same banner came back: not new (history.apply_promos keeps its first-seen time)
         elif s.get("scanned") and live_old:
-            rec(s, h["text"], h.get("first"), "removed", last_seen=last_run)
+            rec(s, h["text"], h.get("first"), "removed", last_seen=seen_last(dom, h["text"]))
             h["gone"] = now16
     return out
 

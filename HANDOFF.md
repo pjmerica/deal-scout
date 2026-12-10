@@ -246,7 +246,8 @@ Owner: "We can archive the deals to use as benchmarks." Every deal the page show
   `key`, `last_seen`, `archived`, `ended`, and the history's `min_price` / `price_series`. `archive.promos` records brand
   banners that `ended`, were `replaced` or `removed` (call it before `history.apply_promos`, which overwrites the old
   text); `hist["promos"]` marks them (`ended`, `gone`) so each is archived once, and a banner that comes back unchanged
-  is not NEW.
+  is not NEW. A promo's `last_seen` is the previous page's time only if that page showed it (the first run's 118 backlog
+  promos got a wrong one; the branch README says so).
 - **Matching:** page items carry `hk` (the history key) when it differs from their link; older pages are matched by link.
 - **Storage:** `archive_out/records.jsonl` + `meta.json` (gitignored) -> uploaded by the build job -> the `archive` job
   (after a successful deploy; it and `final-snapshot` are the only jobs with `contents: write`, and neither runs scraper

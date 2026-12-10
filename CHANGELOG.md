@@ -11,6 +11,16 @@ Live site: https://pjmerica.github.io/deal-scout/ · Repo: pjmerica/deal-scout
 
 ## 2026-12-10
 
+### Fix: archived promos' `last_seen` comes from the previous page
+The first archive run on GitHub (`deals/2026-12/2026-12-10T1539Z.jsonl`) saved 412 records, 297 of them deals.
+- 286 of the 297 deal records had their price history.
+- 115 promos were marked `removed`, but only 1 of those was on the previous page. Before the archive, history never
+  noted a banner coming down. So the first run caught up on every banner gone since Nov 18, and stamped them all with
+  the previous build's time.
+- `archive.promos` now takes the previous page. `last_seen` is that page's time only when it showed the promo, and is
+  left out otherwise.
+- The archive branch's README now explains the 118 affected records (114 removed, 4 replaced). They stay as written.
+
 ### Remove deals past their stated date or marked expired; archive every deal as a benchmark
 Owner: "drop anything where the stated date has passed or expiration. We can archive the deals to use as benchmarks."
 - **Gym pages and brand banners past their date.** These pages are read live, so `ends.find_end` used "now" as the
