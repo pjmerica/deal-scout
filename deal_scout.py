@@ -34,13 +34,14 @@ from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 
 import requests
 
+import archive as ARCHIVE
 import config as C
 import gyms
 import history
 import scoring
 import shopify
 import stacks as STACKS
-from feeds import clean_text, fetch, parse_feed
+from feeds import clean_text, fetch, normalize_link, parse_feed, strip_tracking  # noqa: F401 (tests use strip_tracking)
 from models import NOW, Item
 
 HERE = Path(__file__).resolve().parent
@@ -132,19 +133,6 @@ def gather_feeds(quick: bool) -> tuple[list[Item], list[dict]]:
     return items, status
 
 
-TRACKING = re.compile(r"^(?:utm_|iref$|ref$|ref_$|cmpid$|cid$|clickid$|affid$|mc_)", re.I)
-
-
-def strip_tracking(url: str) -> str:
-    """Drop analytics query params (utm_*, iref...) but keep the host exactly as given."""
-    try:
-        p = urlsplit(url)
-    except ValueError:
-        return url
-    q = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True) if not TRACKING.match(k)]
-    return urlunsplit((p.scheme, p.netloc, p.path, urlencode(q), p.fragment))
-
-
 def pick_articles(arts: list[Item], n: int = C.MAX_ARTICLES, per_source: int = C.MAX_ARTICLES_PER_SOURCE) -> list[Item]:
     """The Sale roundups tab: the best n articles (already sorted by score), at most per_source from one site.
     Lifehacker had 38 of the 120 on 2026-11-26, mostly tech, crowding out the fashion desks."""
@@ -159,14 +147,19 @@ def pick_articles(arts: list[Item], n: int = C.MAX_ARTICLES, per_source: int = C
 
 
 # ---------------------------------------------------------------------------
-def write_outputs(items, status, brand_sales, hist, stack_data) -> Path:
-    SITE.mkdir(exist_ok=True)
+def page_items(items: list[Item]) -> list[Item]:
+    """What goes on the page. Low-scoring non-clothing deals are left off (they never surface); clothing all stays."""
     deals = [i for i in items if i.kind == "deal"]
     arts = [i for i in items if i.kind == "article"]
-    # Page weight: low-scoring non-clothing deals are dropped (they never surface), clothing is all kept.
     deals = [i for i in deals if i.is_clothing or i.watch or i.score >= C.MIN_NONCLOTHING_SCORE]
     keep = scoring.pick_for_page(deals) + pick_articles(arts)
     keep.sort(key=lambda x: -x.score)
+    return keep
+
+
+def write_outputs(items, keep, status, brand_sales, hist, stack_data, archived: dict | None = None) -> Path:
+    SITE.mkdir(exist_ok=True)
+    arts = [i for i in items if i.kind == "article"]
 
     DROP = {"boost", "feed_tags", "history_key", "thread_id", "comments", "store_median", "published",
             "stack_pts"}
@@ -185,6 +178,9 @@ def write_outputs(items, status, brand_sales, hist, stack_data) -> Path:
         if len(it.sources) <= 1:
             d.pop("sources", None)
         d["link"] = strip_tracking(it.link)
+        k = history.key_for(it)
+        if k != normalize_link(d["link"])[:200]:
+            d["hk"] = k  # the next run matches page items by it, for the archive (archive.key_of)
         d["age_days"] = round(it.age_days, 2)
         for k in ("expires", "first_seen"):  # UTC to the minute is plenty ("2026-11-30T04:59"; the page adds Z)
             if d.get(k):
@@ -216,6 +212,8 @@ def write_outputs(items, status, brand_sales, hist, stack_data) -> Path:
             "stacked": sum(1 for i in keep if i.stack), "stack_stores": len(stack_data),
             "fake_sale_flags": sum(1 for i in keep if {"orig_raised", "was_cheaper"} & set(i.flags)),
             "with_codes": sum(1 for i in keep if i.codes),
+            # deals and promos archived this run (archive.py); archive_prev: the previous page could be read
+            "archived": (archived or {}).get("records", 0), "archive_prev": bool((archived or {}).get("prev")),
         },
         "items": [slim(i) for i in keep],
         "stacks": {k: v for k, v in stack_data.items() if any(i.stack == k for i in keep)
@@ -262,6 +260,9 @@ def main() -> int:
     t0 = time.time()
     hist = history.load(SITE / "history.json")
     print(f"History: {len(hist['items'])} tracked items from {len(hist['runs'])} previous runs")
+    prev_page = ARCHIVE.load_previous(SITE / "deals.json")  # before this run overwrites it
+    print(f"Previous page: {len(prev_page['items'])} items from {prev_page['generated'][:16]}" if prev_page
+          else "Previous page: not available (nothing archived this run)")
     print("Gathering (feeds and brand stores in parallel)…")
     with cf.ThreadPoolExecutor(max_workers=3) as ex:
         f_feeds = ex.submit(gather_feeds, args.quick)
@@ -275,16 +276,31 @@ def main() -> int:
     print(f"  card scout stack data: {len(stack_data)} stores")
     status = feed_status + shop_status + gym_status + [stack_status]
 
-    items = scoring.process(feed_items + shop_items + gym_items)
+    dropped: list = []  # deals removed as over (ended / expired), for the archive
+    items = scoring.process(feed_items + shop_items + gym_items, dropped)
     history.apply(hist, items)
     history.flag_brand_picks(items, brand_sales)
+    promo_records = ARCHIVE.promos(hist, brand_sales)  # before apply_promos overwrites a replaced promo
     history.apply_promos(hist, brand_sales)
     STACKS.apply(stack_data, items, brand_sales)
     scoring.score_all(items)
-    out = write_outputs(items, status, brand_sales, hist, stack_data)
+    keep = page_items(items)
+    records = ARCHIVE.departures(prev_page, items, keep, dropped, hist) + promo_records
+    out = write_outputs(items, keep, status, brand_sales, hist, stack_data,
+                        {"records": len(records), "prev": prev_page is not None})
+    ARCHIVE.write(records, HERE / "archive_out", prev_page)
 
     deals = [x for x in items if x.kind == "deal"]
+    by: dict[str, int] = {}
+    for r in records:
+        k = r["reason"] if r["type"] == "deal" else "promo " + r["reason"]
+        by[k] = by.get(k, 0) + 1
+    # the CI job summary shows the log from "Kept " on
     print(f"\nKept {len(items)} items ({sum(i.is_clothing for i in deals)} clothing deals) in {time.time() - t0:.0f}s")
+    print(f"Removed as over: {sum(1 for _, r, _ in dropped if r == 'ended')} ended, "
+          f"{sum(1 for _, r, _ in dropped if r == 'expired')} marked expired")
+    print(f"Archived {len(records)} records: " + (", ".join(f"{n} {k}" for k, n in sorted(by.items())) or "none")
+          + ("" if prev_page else " (previous page not available)"))
     print("\nBest overall (diversified):")
     for i in scoring.diversify(deals, 15):
         print(f"  {i.score:6.1f} {i.tier[:5]:5} {i.title[:85]}\n{'':14}↳ {' · '.join(i.reasons[:4])}")

@@ -227,9 +227,20 @@ def promo_from_html(html: str) -> tuple[str, int, bool, str]:
 
 
 def _promo_end(promo: str) -> str:
-    """'Cyber Monday Ends Dec 1: Up to 60% off' -> ISO end (UTC) for the Brands tab card, or ''."""
-    d = ENDS.find_end(promo or "", NOW)
+    """'Cyber Monday Ends Dec 1: Up to 60% off' -> ISO end (UTC) for the Brands tab card, or ''. The banner is read
+    now, so a date that has passed is returned too (scan_store then treats the promo as ended)."""
+    d = ENDS.find_end_seen(promo or "", NOW)
     return d.astimezone(timezone.utc).isoformat()[:16] if d else ""
+
+
+def split_ended_promo(promo: str, pct: int, up_to: bool, code: str) -> tuple:
+    """(promo, pct, up_to, code, ends, ended). A banner still up after its stated end ("CYBER MONDAY IS ENDING SOON"
+    on Dec 10) is not a live promo: it's blanked and returned as `ended` for the archive (archive.promos). The store's
+    sale items are live prices and stay."""
+    ends = _promo_end(promo)
+    if ends and ends < NOW.astimezone(timezone.utc).isoformat()[:16]:
+        return "", 0, False, "", "", {"text": promo, "ends": ends, "pct": pct, "code": code}
+    return promo, pct, up_to, code, ends, None
 
 
 def promo_item(store: str, domain: str, url: str, promo: str, pct: int, up_to: bool, code: str = "") -> Item:
@@ -355,6 +366,7 @@ def scan_store(store: str, domain: str, promo_cache: dict | None = None) -> tupl
         promo, promo_pct, up_to, promo_code = promo_cache[domain]
     else:
         promo, promo_pct, up_to, promo_code = detect_promo(domain)
+    promo, promo_pct, up_to, promo_code, promo_ends, promo_ended = split_ended_promo(promo, promo_pct, up_to, promo_code)
     pcts = [i.pct_off for i in items]
     median = statistics.median(pcts) if pcts else 0
     on_sale_total = sum(i.variants for i in items) if items else raw_count
@@ -391,11 +403,13 @@ def scan_store(store: str, domain: str, promo_cache: dict | None = None) -> tupl
         "store": store, "domain": domain, "url": url,
         "scanned": scanned, "on_sale": on_sale_total, "products": len(pcts), "median_pct": round(median), "max_pct": max(pcts) if pcts else 0,
         "promo": promo, "promo_pct": promo_pct, "promo_up_to": up_to, "promo_code": promo_code,
-        "promo_ends": _promo_end(promo),
+        "promo_ends": promo_ends,
         "premium": BR.is_premium([store]), "baseline": BR.baseline_for([store]),
         "audience": audience, "brand_audience": BR.audience_for([store]) or "Everyone",
         "top": top[:12],
     }
+    if promo_ended:
+        summary["promo_ended"] = promo_ended
     return keep, summary
 
 

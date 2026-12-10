@@ -8,8 +8,14 @@ Feeds rarely say (DealNews's <expires> field is the only structured one), but po
 find_end(text, posted) returns the end of that day in US Eastern time (as a UTC datetime), or None.
 Words like "today" and "Sunday" count from the day the deal was POSTED, not from now, so a
 "today only" post from yesterday has ended. Shipping cutoffs ("order by 12/20") are not deal ends:
-"by" and "before" are not end words. A date more than a day before posting or more than 75 days
-after it is ignored (it's a size, a fraction or another year's sale).
+"by" and "before" are not end words, except after a sign-up verb ("book by Dec 2", "join ... by
+November 30"). A date more than a day before posting or more than 75 days after it is ignored (it's a
+size, a fraction or another year's sale).
+
+find_end_seen(text, seen) is for pages read live (gym pages, brand homepage banners), which are dated
+when Deal Scout reads them, not when the offer was posted. It keeps a stated date up to 60 days in the
+past, so a banner still saying "Cyber Monday ends Dec 1" on Dec 10 reads as ended (owner, 2026-12-10:
+"drop anything where the stated date has passed").
 """
 from __future__ import annotations
 
@@ -47,6 +53,14 @@ FIRM = r"(?:ends?|ending|expires?|valid (?:thru|through)|good (?:thru|through)|t
 TOMORROW = re.compile(r"\b" + FIRM + r"\s+(?:\S+\s+){0,3}?tomorrow\b", re.I)
 END_WEEKDAY = re.compile(r"\b" + FIRM + r"\s+(?:this\s+|at midnight\s+|midnight\s+)?(" + "|".join(WEEKDAYS) + r")\b(?!,?\s*" + MON + ")", re.I)
 END_EVENT = re.compile(r"\b" + FIRM + r"\s+(?:the\s+end\s+of\s+|end\s+of\s+)?(black friday|cyber monday|thanksgiving)\b", re.I)
+# "CYBER MONDAY IS ENDING SOON" (Favorite Daughter's banner, still up on 2026-12-10). Not "Black Friday Sale Ends
+# Sunday": a day after "ends" is END_WEEKDAY's, so this needs "is/are ending|over" or "ending soon".
+EVENT_ENDING = re.compile(r"\b(black friday|cyber monday|thanksgiving)\b(?:\s+(?:sale|deals?|event|savings|weekend|week))?"
+                          r"\s+(?:(?:is|are)\s+(?:ending|over|almost over)|ending soon)\b", re.I)
+# "Book by December 2", "Join the club ... by November 30": a sign-up deadline is the offer's end. "Order by" and
+# "use by" stay shipping/usage cutoffs.
+ACTION_BY = re.compile(r"\b((?:book|join|sign up|enrol\w*|register)\b[^.!?]{0,80}?)\bby\b", re.I)
+SEEN_PAST_DAYS = 60
 
 
 def thanksgiving(year: int) -> datetime:
@@ -61,13 +75,15 @@ def _eod(y: int, m: int, d: int) -> datetime | None:
         return None
 
 
-def _date(posted: datetime, month: int, day: int, year: str | None = None) -> datetime | None:
+def _date(posted: datetime, month: int, day: int, year: str | None = None, past_days: int = 1) -> datetime | None:
     p = posted.astimezone(ET)
     y = (2000 + int(year) if len(year) == 2 else int(year)) if year else p.year
     d = _eod(y, month, day)
-    if d and not year and d < posted - timedelta(days=30):
+    if d and not year and d < posted - timedelta(days=max(30, past_days)):
         d = _eod(y + 1, month, day)  # "ends 1/5" posted in December
-    if d is None or d < posted - timedelta(days=1) or d > posted + timedelta(days=75):
+    if d and not year and past_days > 1 and d > posted + timedelta(days=75):
+        d = _eod(y - 1, month, day)  # a page read in January still saying "ends 12/31"
+    if d is None or d < posted - timedelta(days=past_days) or d > posted + timedelta(days=75):
         return None
     return d
 
@@ -82,31 +98,46 @@ def find_end(title: str, posted: datetime, summary: str = "") -> datetime | None
     return _scan(title, posted) or _scan(summary, posted)
 
 
-def _scan(text: str, posted: datetime) -> datetime | None:
+def find_end_seen(text: str, seen: datetime) -> datetime | None:
+    """End date of a page read live at `seen`: like find_end, but a stated date up to SEEN_PAST_DAYS before `seen`
+    is kept, so the caller can tell the offer has ended. Relative words ("today only") count from `seen`."""
+    return _scan(text, seen, SEEN_PAST_DAYS)
+
+
+def _event_day(name: str, posted: datetime, past_days: int) -> datetime | None:
+    p = posted.astimezone(ET)
+    for year in (p.year, p.year - 1) if past_days > 1 else (p.year,):  # a January read of a November banner
+        day = thanksgiving(year) + timedelta(days={"thanksgiving": 0, "black friday": 1, "cyber monday": 4}[name.lower()])
+        d = _date(posted, day.month, day.day, str(year), past_days)
+        if d:
+            return d
+    return None
+
+
+def _scan(text: str, posted: datetime, past_days: int = 1) -> datetime | None:
     if not text:
         return None
+    text = ACTION_BY.sub(r"\1ends", text)
     p = posted.astimezone(ET)
     found = []
     for m in RANGE_NUM.finditer(text):
-        found.append(_date(posted, int(m.group(4)), int(m.group(5)), m.group(6)))
+        found.append(_date(posted, int(m.group(4)), int(m.group(5)), m.group(6), past_days))
     for m in RANGE_MON.finditer(text):
-        found.append(_date(posted, _mon(m.group(3) or m.group(1)), int(m.group(4))))
+        found.append(_date(posted, _mon(m.group(3) or m.group(1)), int(m.group(4)), None, past_days))
     for m in END_NUM.finditer(text):
-        found.append(_date(posted, int(m.group(1)), int(m.group(2)), m.group(3)))
+        found.append(_date(posted, int(m.group(1)), int(m.group(2)), m.group(3), past_days))
     for m in END_MON.finditer(text):
-        found.append(_date(posted, _mon(m.group(1)), int(m.group(2))))
+        found.append(_date(posted, _mon(m.group(1)), int(m.group(2)), None, past_days))
     for m in ONLY_NUM.finditer(text):
-        found.append(_date(posted, int(m.group(1)), int(m.group(2)), m.group(3)))
+        found.append(_date(posted, int(m.group(1)), int(m.group(2)), m.group(3), past_days))
     for m in END_DOT.finditer(text):
-        found.append(_date(posted, int(m.group(1)), int(m.group(2))))
+        found.append(_date(posted, int(m.group(1)), int(m.group(2)), None, past_days))
     dated = [d for d in found if d]
     if dated:
         # A stated date beats relative words: "Through November 29th ... free shipping ends today" is a Nov 29 sale
         return min(dated)  # the earliest stated end is the one that bites
-    for m in END_EVENT.finditer(text):
-        tg = thanksgiving(p.year)
-        day = tg + timedelta(days={"thanksgiving": 0, "black friday": 1, "cyber monday": 4}[m.group(1).lower()])
-        found.append(_date(posted, day.month, day.day))
+    for m in list(END_EVENT.finditer(text)) + list(EVENT_ENDING.finditer(text)):
+        found.append(_event_day(m.group(1), posted, past_days))
     for m in END_WEEKDAY.finditer(text):
         ahead = (WEEKDAYS.index(m.group(1).lower()) - p.weekday()) % 7
         day = p + timedelta(days=ahead)

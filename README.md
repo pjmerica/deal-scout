@@ -52,8 +52,9 @@ Every component adds a readable reason (shown under each deal) or a warning (sho
 5. **Editors**: DealNews staff picks, and the same deal found by several sources.
 6. **Quality and stock**: premium brands that rarely discount, prices verified on the retailer's own site, and sizes
    left in stock. Unknown brands score lower (−18 and ×0.88).
-7. **Catches**: in-store only or YMMV, membership required, refurbished, rebates, sponsored posts, sold out or expired.
-8. **Freshness**: scores halve every 5 days. There's a small bump for "ends soon", and expired deals are removed.
+7. **Catches**: in-store only or YMMV, membership required, refurbished, rebates, sponsored posts, sold out.
+8. **Freshness**: scores halve every 5 days. There's a small bump for "ends soon". Deals past their stated end date or
+   marked expired are removed.
 9. **Clothing bias**: × `CLOTHING_MULTIPLIER` (1.6) plus a flat bonus.
 
 Tiers are percentiles (Exceptional is the top 3%, Great 12%, Good 35%).
@@ -105,8 +106,16 @@ items, "Posted Nov 24 · 2d ago" for the rest).
 ## End dates
 
 `ends.py` reads when a deal ends from DealNews's expiry field or the deal's own words ("Ends 12/1", "through November 30",
-"11/22-11/27", "today only", "ends Cyber Monday"). Cards show ⏰ Ends …, the **Ending soonest** sort puts them first, and
-deals already over are dropped. About 1 in 4 deals has one; most deals never say.
+"11/22-11/27", "today only", "ends Cyber Monday", "book by Dec 2"). Cards show ⏰ Ends …, the **Ending soonest** sort puts
+them first, and deals already over are dropped. That includes gym pages and brand homepage banners still up after their
+date, and deals whose title says "(Expired)". About 1 in 4 deals has an end date; most deals never say.
+
+## Deal archive
+
+Every deal that comes off the page is kept on the repo's **`archive` branch** (`deals/YYYY-MM/<build time>.jsonl`), with
+why it left (ended, expired, no longer listed, or ranked off the page), its last price and the lowest price Deal Scout
+recorded, as benchmarks for future sales. Brand homepage promos are kept too when they end or change. `archive.py`
+builds the records and the workflow's `archive` job commits them; the branch's README lists every field.
 
 ## Code map
 
@@ -121,6 +130,7 @@ deals already over are dropped. About 1 in 4 deals has one; most deals never say
 | `brands.py` | Brand baselines, premium list, brand audience, Shopify store list |
 | `history.py` | Run-to-run memory and the fake-sale detector |
 | `ends.py` | When a deal ends, from its own words |
+| `archive.py` | The deal archive: what came off the page since the last build, and why |
 | `codes.py` | Promo-code extraction |
 | `stacks.py` | Card Scout stack hints (Rakuten/BeFrugal cash back and card-linked offers per store) |
 | `tools/health.py` | Breakage alerts (the self-closing health issue) |

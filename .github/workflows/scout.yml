@@ -34,6 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.check.outputs.run }}
+      final: ${{ steps.check.outputs.final }}
     steps:
       - id: check
         env:
@@ -44,6 +45,7 @@ jobs:
           if [ "${{ github.event_name }}" = "schedule" ]; then
             if [ "$(date -u +%F)" \> "$END_DATE" ]; then
               run=false
+              echo "final=true" >> "$GITHUB_OUTPUT"   # the final-snapshot job saves the last page once
               echo "Past the planned end date ($END_DATE): scheduled runs are off. Manual runs still work." >> "$GITHUB_STEP_SUMMARY"
             else
               head=$(curl -s --max-time 20 -r 0-399 https://pjmerica.github.io/deal-scout/deals.json || true)
@@ -101,6 +103,12 @@ jobs:
           SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
           HEALTH_TEST: ${{ inputs.health_test && '1' || '' }}
         run: python tools/health.py --issue
+      - name: Keep this run's archive records for the archive job
+        uses: actions/upload-artifact@v4
+        with:
+          name: archive-records
+          path: archive_out/
+          retention-days: 7
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -115,3 +123,70 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # The deal archive (archive.py; owner, 2026-12-10: "archive the deals to use as benchmarks"). The deals that came off
+  # the page this run go to the `archive` branch as deals/YYYY-MM/<run time>.jsonl. It runs only after a deploy: a run
+  # whose page didn't go live archives nothing, and the next run compares against the page that is still live. Jobs
+  # with write access to the repo run no scraper code; they only copy files.
+  archive:
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: archive-records
+          path: add
+      - uses: actions/checkout@v5
+        with:
+          ref: archive
+          path: arch
+      - name: Commit this run's records
+        run: |
+          n=$(wc -l < add/records.jsonl)
+          if [ "$n" -eq 0 ]; then
+            echo "Archive: nothing came off the page this run ($(tr -d '\n' < add/meta.json))." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          stamp=$(date -u -d "$(jq -r .generated add/meta.json)" +%Y-%m-%dT%H%MZ)
+          month=${stamp:0:7}
+          mkdir -p "arch/deals/$month"
+          cp add/records.jsonl "arch/deals/$month/$stamp.jsonl"
+          cd arch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deals
+          git commit -q -m "Archive $n records from the $stamp run"
+          for i in 1 2 3; do
+            git push -q origin HEAD:archive && break
+            sleep 15
+            git pull -q --rebase origin archive
+          done
+          echo "Archive: $n records -> deals/$month/$stamp.jsonl ($(jq -c .by_reason ../add/meta.json))" >> "$GITHUB_STEP_SUMMARY"
+
+  # When the site stops (the first scheduled run after END_DATE): save the last live page and history once, so the
+  # deals still up at the end are archived too.
+  final-snapshot:
+    needs: guard
+    if: needs.guard.outputs.final == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: archive
+          path: arch
+      - run: |
+          if [ -e arch/final/deals.json ]; then echo "Final snapshot already saved."; exit 0; fi
+          mkdir -p arch/final
+          curl -sf --max-time 120 -o arch/final/deals.json https://pjmerica.github.io/deal-scout/deals.json
+          curl -sf --max-time 120 -o arch/final/history.json https://pjmerica.github.io/deal-scout/history.json
+          cd arch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add final
+          git commit -q -m "Final snapshot: the last live page and history"
+          git push -q origin HEAD:archive
+          echo "Saved the final page and history to the archive branch (final/)." >> "$GITHUB_STEP_SUMMARY"

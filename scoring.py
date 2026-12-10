@@ -100,7 +100,9 @@ HISTORY_PATTERNS = [
 ]
 
 CATCHES = [
-    (re.compile(r"expired|sold out|\bdead\b|out of stock|no longer available", re.I), -40, "May be expired / sold out"),
+    # Expired deals are removed in process() (EXPIRED). Not "\bdead\b" or "until sold out": on 2026-12-10 those hit
+    # "Red Dead Redemption PS5 $14.99", "...the Dead of Winter" and "Book by December 2 or Until Sold Out".
+    (re.compile(r"(?<!until )(?<!while )\bsold out\b|\bout of stock\b", re.I), -40, "May be sold out"),
     (re.compile(r"refurbished|renewed|open[- ]box|pre-?owned|\bused\b(?! to)|grade [ab]\b|\bresale\b", re.I), -8,
      "Refurbished / used"),
     (re.compile(r"\bymmv\b|targeted|in-?store only|\bB&M\b|select stores|in stores? only|in-store pickup only", re.I), -6,
@@ -621,7 +623,17 @@ def dedupe(items: list[Item]) -> list[Item]:
     return order
 
 
-def process(raw: list[Item]) -> list[Item]:
+# A deal marked as over in its title: Slickdeals' "(Expired) Apple - 11-inch iPad Air ..." (2026-12-10), "[Dead]",
+# "Expired: ...", "no longer available". Removed, not just penalised (owner, 2026-12-10: "drop anything where the
+# stated date has passed or expiration"). Bare "dead" is a word in titles ("Red Dead Redemption").
+EXPIRED = re.compile(r"[(\[]\s*(?:expired|dead|ended)\s*[)\]]|^\s*(?:expired|dead)\b\s*[:\-–|]|"
+                     r"\bdeal (?:is|has) (?:dead|expired|ended)\b|\bhas expired\b|\bno longer available\b", re.I)
+
+
+def process(raw: list[Item], dropped: list | None = None) -> list[Item]:
+    """Dedupe, drop what isn't a live deal, classify and price. Deals removed because they're over are appended to
+    `dropped` as (item, reason, end ISO) for the archive (archive.py): "ended" (stated end date passed) or
+    "expired" (marked expired in the title)."""
     cross_feed_flags(raw)
     items = dedupe(raw)
     kept = []
@@ -629,6 +641,10 @@ def process(raw: list[Item]) -> list[Item]:
         if it.published and it.age_days > C.MAX_AGE_DAYS:
             continue
         if NOT_A_DEAL.search(it.title):
+            continue
+        if EXPIRED.search(it.title):
+            if dropped is not None:
+                dropped.append((it, "expired", ""))
             continue
         # When it ends: DealNews's <expires> field, else the deal's own words ("Ends 12/1", "today only").
         # DealNews puts "posted + 90 days" on posts with no known end (223 of ~500 on 2026-11-26): not a date.
@@ -640,6 +656,8 @@ def process(raw: list[Item]) -> list[Item]:
             d = ENDS.find_end(it.title, posted, it.summary)
         it.expires = d.astimezone(timezone.utc).isoformat() if d else ""
         if d and d < NOW:
+            if dropped is not None:
+                dropped.append((it, "ended", it.expires))
             continue  # already over
         classify(it)
         if it.kind == "article" and not SALE_RE.search(it.title):

@@ -9,6 +9,51 @@ Live site: https://pjmerica.github.io/deal-scout/ · Repo: pjmerica/deal-scout
 
 ---
 
+## 2026-12-10
+
+### Remove deals past their stated date or marked expired; archive every deal as a benchmark
+Owner: "drop anything where the stated date has passed or expiration. We can archive the deals to use as benchmarks."
+- **Gym pages and brand banners past their date.** These pages are read live, so `ends.find_end` used "now" as the
+  posting time and ignored any date more than a day before it. A past date therefore read as "no end date", and the offer
+  stayed up. Seen on Dec 9-10: JCC Manhattan's "Join ... by November 30" and Favorite Daughter's "CYBER MONDAY IS ENDING
+  SOON". New `ends.find_end_seen` keeps a stated date up to 60 days back (last year's in January).
+  - A gym offer past its date is removed by `scoring.process`.
+  - A brand banner past its date is blanked by `shopify.split_ended_promo`: no promo text, code or promo item. The store's
+    sale items are live prices and stay.
+- **More stated ends:**
+  - Sign-up deadlines (`ACTION_BY`: "Book by December 2", "join ... by"). It used to be gym-only; "order by" and
+    "use by" stay non-ends.
+  - "Cyber Monday is ending soon" (`EVENT_ENDING`).
+- **Marked expired:** `scoring.EXPIRED` removes "(Expired) ...", "[Dead]", "Expired:", "deal has expired" and "no
+  longer available". On Dec 10 Slickdeals listed "(Expired) Apple - 11-inch iPad Air".
+  - The old -40 "May be expired / sold out" catch also matched bare "dead" and "until sold out". It sank "Red Dead
+    Redemption PS5 $14.99", "...the Dead of Winter" and Priceline's "Book by December 2 or Until Sold Out".
+  - It is now "May be sold out" only.
+- **Archive** (`archive.py`, HANDOFF §8c):
+  - Each build compares the previous live page with its own and records every deal that came off, with a reason:
+    `ended`, `expired`, `delisted` (in no feed or store any more) or `off_page` (ranked off).
+  - Each record has the deal as shown, plus Deal Scout's lowest recorded price and price series.
+  - Brand promos are recorded when they end, are replaced or come down.
+  - A new `archive` job, which runs after a successful deploy and is the only job with `contents: write` besides
+    `final-snapshot`, commits them to the new `archive` branch as `deals/YYYY-MM/<build time>.jsonl`.
+  - `final-snapshot` saves the last page and history once after `END_DATE`.
+  - The branch starts with `backfill/`: the live history.json (34,555 deals' prices since Nov 18, before 30-day pruning
+    starts dropping the Black Friday weeks on Dec 18) and the live page from 03:33 UTC Dec 10.
+  - Page items now carry `hk` (their history key) when it differs from their link, so the next build can match them.
+  - Pages from before `hk` are matched by link, and by the Slickdeals thread id or brand-store product read from it: an
+    editor's retitle changes the link's slug.
+- Checked locally against the 03:24 UTC page:
+  - No deal still on the page was archived.
+  - 30 `ended` records, all today-only or flash sales that ended overnight.
+  - Price history was found for 1,938 of 1,976 records.
+  - A back-to-back build archived 5 deals that had just left the feeds.
+- Tests: `test_passed_dates_on_live_pages_and_signup_deadlines`, `test_expired_titles_removed_and_false_alarms_kept`,
+  `test_stale_brand_banner_is_not_a_live_promo`, `test_archive_records_each_deal_once_with_why_it_left`,
+  `test_archive_brand_promos_once`; `test_gym_deals_watch_and_filters` now expects a stale gym offer to be removed.
+- Health issue: a note when the previous page couldn't be read (nothing archived that run).
+- `strip_tracking` moved from `deal_scout.py` to `feeds.py` (`archive.py` needs it). `deal_scout.strip_tracking` still
+  works.
+
 ## 2026-12-09
 
 ### Fix: the site had not updated since Dec 1 (a test that read today's date)

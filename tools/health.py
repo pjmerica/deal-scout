@@ -67,6 +67,8 @@ def check() -> tuple[list[str], list[str]]:
         notes.append("History was reset (the previous history.json couldn't be loaded); NEW/price signals restart.")
     if not c.get("stack_stores"):
         notes.append("Card Scout stack data unavailable this run (no cash-back/card-offer badges).")
+    if c.get("archive_prev") is False:
+        notes.append("The previous page couldn't be read, so deals that left the site since then weren't archived.")
     return problems, notes
 
 

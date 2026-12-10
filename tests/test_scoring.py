@@ -488,6 +488,154 @@ def test_ended_deals_are_removed_and_ends_kept():
     assert "ending" in dn.flags  # ends within 36 hours
 
 
+def test_passed_dates_on_live_pages_and_signup_deadlines():
+    # owner, 2026-12-10: "drop anything where the stated date has passed". Gym pages and brand banners are read now,
+    # so a date that has passed must come back (it used to be ignored and the stale offer stayed up).
+    import ends
+    from datetime import datetime, timezone
+    dec10 = datetime(2026, 12, 10, 15, tzinfo=timezone.utc)
+    jan5 = datetime(2027, 1, 5, 15, tzinfo=timezone.utc)
+
+    def seen(text, when):
+        d = ends.find_end_seen(text, when)
+        return d.astimezone(ends.ET).strftime("%Y-%m-%d") if d else None
+    for when in (dec10, jan5):  # in January, November's banner is last year's
+        assert seen("Join the JCC Health Club or Pool by November 30 and save $180", when) == "2026-11-30"
+        assert seen("25% OFF YOUR FAVORITES CYBER MONDAY IS ENDING SOON", when) == "2026-11-30"
+        assert seen("Holiday Sale ends 12/31", when) == "2026-12-31"
+    assert seen("Holiday Sale ends 1/5", dec10) == "2027-01-05"  # still ahead
+    assert seen("Black Friday Sale Ends Sunday", dec10) == "2026-12-13"  # a weekday counts forward
+    assert seen("Black Friday Membership Deals: Up to 25% Off", dec10) is None  # no stated end
+    # feed posts: a sign-up deadline is an end, a shipping cutoff is not; "is ending soon" is that day's end
+    nov26 = datetime(2026, 11, 26, 17, tzinfo=ends.ET)
+    day = lambda t, posted=nov26: (lambda d: d.astimezone(ends.ET).strftime("%m/%d") if d else None)(ends.find_end(t, posted))
+    assert day("Priceline 40% Off Hotel + Flight - Book by December 2, 2026 or Until Sold Out") == "12/02"
+    assert day("Order by 12/20 for Christmas delivery") is None
+    assert day("Cyber Monday Ending Soon: 50% off", datetime(2026, 11, 30, 15, tzinfo=timezone.utc)) == "11/30"
+
+
+def test_expired_titles_removed_and_false_alarms_kept():
+    # Slickdeals' "(Expired)" titles (2026-12-10). The old catch also hit "Red Dead Redemption", "the Dead of Winter"
+    # and "Until Sold Out" and sank them by 40 points.
+    from models import NOW
+    gone = Item(title="(Expired) Apple - 11-inch iPad Air M4 chip Wi-Fi 128GB - Starlight $599.00", link="x/ipad",
+                source="Slickdeals: doorbuster", kind="deal", published=NOW.isoformat())
+    game = Item(title="Red Dead Redemption PS5 $14.99", link="x/rdr", source="Slickdeals: ps5", kind="deal",
+                published=NOW.isoformat())
+    dropped = []
+    kept = scoring.process([gone, game], dropped)
+    assert kept == [game] and dropped == [(gone, "expired", "")]
+    for t in ["[Dead] Nike Dunk Low $60", "Expired: Gap 50% off", "This deal has expired - Levi's 501 $30"]:
+        assert scoring.EXPIRED.search(t), t
+    for t in ["Red Dead Redemption PS5 $14.99", "Shell Jewelry in the Dead of Winter", "Deadpool Funko $5",
+              "Expires 12/31: Uniqlo fleece $20"]:
+        assert not scoring.EXPIRED.search(t), t
+    assert "May be sold out" not in mk("Red Dead Redemption PS5 $14.99").warnings
+    assert "May be sold out" not in mk("Priceline 40% Off Hotel Packages - Book by Dec 2 or Until Sold Out").warnings
+    assert "May be sold out" in mk("Nike Dunk Low Panda $60 - Sold Out").warnings
+
+
+def test_stale_brand_banner_is_not_a_live_promo():
+    import shopify
+    from datetime import datetime, timezone
+    real = shopify.NOW
+    try:
+        shopify.NOW = datetime(2026, 12, 10, 3, 0, tzinfo=timezone.utc)
+        promo, pct, up_to, code, ends_, ended = shopify.split_ended_promo(
+            "25% OFF YOUR FAVORITES CYBER MONDAY IS ENDING SOON", 25, False, "CYBER25")
+        assert (promo, pct, code, ends_) == ("", 0, "", "")
+        assert ended == {"text": "25% OFF YOUR FAVORITES CYBER MONDAY IS ENDING SOON", "ends": "2026-12-01T04:59",
+                         "pct": 25, "code": "CYBER25"}
+        live = shopify.split_ended_promo("Holiday Sale 30% off ends 12/24", 30, False, "")
+        assert live[0] == "Holiday Sale 30% off ends 12/24" and live[4] == "2026-12-25T04:59" and live[5] is None
+        assert shopify.split_ended_promo("40% off everything", 40, True, "")[4:] == ("", None)  # no stated end
+    finally:
+        shopify.NOW = real
+
+
+def _page_item(title, link, **kw):
+    return {"title": title, "link": link, "kind": kw.pop("kind", "deal"), "store": kw.pop("store", "Gap"),
+            "price": kw.pop("price", 20.0), "age_days": 0.5, "is_new": True, **kw}
+
+
+def test_archive_records_each_deal_once_with_why_it_left():
+    # owner, 2026-12-10: "We can archive the deals to use as benchmarks"
+    import archive
+    from history import key_for
+    sd = lambda tid, title: Item(title=title, link=f"https://slickdeals.net/f/{tid}-x", source="Slickdeals Frontpage",
+                                 kind="deal", thread_id=str(tid))
+    stays, ended, offp = sd(1, "Gap Hoodie $20"), sd(2, "Today Only: J.Crew 50% off"), sd(3, "Old Navy Tee $5")
+    prev = {"generated": "2026-12-10T03:00:00+00:00", "items": [
+        _page_item("Gap Hoodie $20", stays.link, hk="sd:1"),
+        _page_item("Today Only: J.Crew 50% off", ended.link, hk="sd:2", store="J.Crew"),
+        _page_item("Old Navy Tee $5", offp.link, hk="sd:3", store="Old Navy"),
+        _page_item("Levi's 501 $30", "https://slickdeals.net/f/4-x", hk="sd:4", store="Levi's",
+                   expires="2026-12-09T04:59"),                                       # its end date passed
+        _page_item("Patagonia Fleece $60", "https://slickdeals.net/f/5-x", hk="sd:5", store="Patagonia"),
+        _page_item("Best coat sales right now", "https://example.com/roundup", kind="article"),
+    ]}
+    hist = {"items": {"sd:5": {"first": "2026-11-20T00:00:00+00:00", "last": "x", "price": 60.0, "min": 55.0,
+                               "series": [["2026-11-20T00:00:00+00:00", 55.0], ["2026-12-01T00:00:00+00:00", 60.0]]}}}
+    recs = archive.departures(prev, items=[stays, offp], keep=[stays], dropped=[(ended, "ended", "2026-12-10T04:59")],
+                              hist=hist)
+    by = {r["title"]: r for r in recs}
+    assert set(by) == {"Today Only: J.Crew 50% off", "Old Navy Tee $5", "Levi's 501 $30", "Patagonia Fleece $60"}
+    assert by["Today Only: J.Crew 50% off"]["reason"] == "ended" and by["Today Only: J.Crew 50% off"]["ended"] == "2026-12-10T04:59"
+    assert by["Old Navy Tee $5"]["reason"] == "off_page"  # still listed, ranked off the page
+    assert by["Levi's 501 $30"]["reason"] == "ended"
+    pat = by["Patagonia Fleece $60"]
+    assert pat["reason"] == "delisted" and pat["min_price"] == 55.0 and len(pat["price_series"]) == 2
+    assert pat["last_seen"] == "2026-12-10T03:00" and pat["key"] == "sd:5" and pat["store"] == "Patagonia"
+    assert "is_new" not in pat and "age_days" not in pat and "hk" not in pat
+    # a page published before "hk" existed is matched by link
+    old = {"generated": "2026-12-10T03:00:00+00:00", "items": [_page_item("Gap Hoodie $20", stays.link + "?utm_source=rss")]}
+    assert archive.departures(old, [stays], [stays], [], {}) == []
+    assert archive.departures(None, [stays], [stays], [], {}) == []  # previous page unreadable: nothing archived
+    assert key_for(stays) == "sd:1"
+    # on that older page, the price history is still found from the link (Slickdeals thread, brand-store product)
+    old = {"generated": "2026-12-10T03:00:00+00:00", "items": [
+        _page_item("Patagonia Fleece $60", "https://slickdeals.net/f/5-patagonia-fleece"),
+        _page_item("Filson Mackinaw Cruiser", "https://filson.com/products/mackinaw-cruiser", source="Brand store: Filson")]}
+    hist["items"]["filson.com:mackinaw-cruiser"] = {"min": 280.0, "series": []}
+    recs = archive.departures(old, [], [], [], hist)
+    assert [(r["key"], r["min_price"]) for r in recs] == [("sd:5", 55.0), ("filson.com:mackinaw-cruiser", 280.0)]
+    # ...and a retitled Slickdeals thread (new slug, same id) still on the page is not archived
+    retitled = {"generated": "2026-12-10T03:00:00+00:00",
+                "items": [_page_item("Gap Hoodie (Size M) $20", "https://slickdeals.net/f/1-gap-hoodie-size-m")]}
+    assert archive.departures(retitled, [stays], [stays], [], {}) == []
+
+
+def test_archive_brand_promos_once():
+    import archive
+    import history
+    hist = {"items": {}, "runs": ["2026-12-09T00:00:00+00:00"],
+            "promos": {"a.com": {"text": "30% off sitewide", "first": "2026-11-20T00:00:00+00:00"},
+                       "b.com": {"text": "Black Friday 40% off", "first": "2026-11-25T00:00:00+00:00"},
+                       "c.com": {"text": "25% off", "first": "2026-11-26T00:00:00+00:00"}}}
+    s = lambda dom, promo="", **kw: {"store": dom.split(".")[0].upper(), "domain": dom, "url": f"https://{dom}/",
+                                     "promo": promo, "scanned": 40, **kw}
+    run1 = [s("a.com", "Holiday 40% off"),                                                        # replaced
+            s("b.com", promo_ended={"text": "Black Friday 40% off ends 11/30", "ends": "2026-12-01T04:59", "pct": 40}),
+            s("c.com")]                                                                           # banner came down
+    recs = archive.promos(hist, run1)
+    history.apply_promos(hist, run1)
+    got = {(r["domain"], r["reason"], r["text"]) for r in recs}
+    assert got == {("a.com", "replaced", "30% off sitewide"), ("b.com", "replaced", "Black Friday 40% off"),
+                   ("b.com", "ended", "Black Friday 40% off ends 11/30"), ("c.com", "removed", "25% off")}
+    assert next(r for r in recs if r["domain"] == "a.com")["first_seen"] == "2026-11-20T00:00"
+    # the next run sees the same pages: nothing new to archive
+    hist["runs"].append("2026-12-10T00:00:00+00:00")
+    run2 = [s("a.com", "Holiday 40% off"),
+            s("b.com", promo_ended={"text": "Black Friday 40% off ends 11/30", "ends": "2026-12-01T04:59", "pct": 40}),
+            s("c.com")]
+    assert archive.promos(hist, run2) == []
+    # c.com's banner comes back unchanged: not archived, and not NEW (it keeps its first-seen time)
+    run3 = [s("c.com", "25% off")]
+    assert archive.promos(hist, run3) == []
+    history.apply_promos(hist, run3)
+    assert hist["promos"]["c.com"]["first"] == "2026-11-26T00:00:00+00:00" and not run3[0]["promo_new"]
+
+
 def test_first_seen_from_history():
     import history
     hist = {"items": {}, "promos": {}, "runs": ["2026-11-18T17:30:00+00:00"]}
@@ -770,8 +918,12 @@ def test_gym_deals_watch_and_filters():
         gyms.NOW = datetime(2026, 11, 25, 17, 0, tzinfo=timezone.utc)
         it = gyms.gym_item(g, "https://mmjccm.org/fall", offer)
         assert it.expires.startswith("2026-12-01T04:59")  # "join ... by November 30"
+        # read after Nov 30, the stated end has passed: the offer is removed as ended (owner, 2026-12-10)
         gyms.NOW = datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc)
-        assert gyms.gym_item(g, "https://mmjccm.org/fall", offer).expires == ""  # read after Nov 30: no end date
+        stale = gyms.gym_item(g, "https://mmjccm.org/fall", offer)
+        assert stale.expires.startswith("2026-12-01T04:59")
+        dropped = []
+        assert scoring.process([stale], dropped) == [] and dropped == [(stale, "ended", stale.expires)]
     finally:
         gyms.NOW = real_now
     scoring.classify(it)

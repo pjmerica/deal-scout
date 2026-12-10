@@ -25,6 +25,7 @@ future changes").
 | 2026-11-26 | **End dates and timing on cards** (owner asked how long deals last). See §8b. |
 | 2026-11-27 | **Jackets & coats on the Watching list** ("can you highlight jacket deals?"): every jacket, coat, parka, puffer, anorak, windbreaker, shacket, bomber, blazer or sport coat gets the 👀 badge (clothing items only, `WATCH_CLOTHING_ONLY`; not vests or a "Blazer Mini Dress"), with filters Blazers & sport coats / Puffers & down / Rain & shells / Fleece & sherpa / Leather & denim / Wool & dress coats / Other jackets; link `#watch/jackets-coats`. `MAX_WATCHED` 400 → 600. |
 | 2026-11-27 | **Keep fixing and improving, and document every change** ("keep trying to fix and improve everything as much as possible and document all prior and future changes"). `CHANGELOG.md` has every change since the first commit; each new change adds an entry in the same commit (date, what, why). Standing permission to audit the live data and fix what's wrong; the §1 "declined for now" items still need the owner's OK. |
+| 2026-12-10 | **Remove anything past its stated date or marked expired, and archive the deals as benchmarks** ("drop anything where the stated date has passed or expiration. We can archive the deals to use as benchmarks"). Gym pages and brand banners still up after their date are removed too (§8b). Every deal that comes off the page goes to the `archive` branch with why it left (§8c). Never rewrite or delete anything on that branch. |
 
 ---
 
@@ -33,15 +34,16 @@ future changes").
 | Task | How |
 |---|---|
 | Run locally | `py -X utf8 deal_scout.py --open` (about 30–120 s). `--quick` skips brand stores and most searches |
-| Logic tests | `py -X utf8 tests/test_scoring.py` (67 regression tests, one per fixed bug or feature) |
+| Logic tests | `py -X utf8 tests/test_scoring.py` (72 regression tests, one per fixed bug or feature). **A test must not depend on today's date:** pin the module's `NOW` (see `test_gym_deals_watch_and_filters`). One that didn't stopped every build from Dec 2 to Dec 9 |
 | Change log | Add an entry to `CHANGELOG.md` with every change (newest first; date, what, why; hash once committed) |
 | Page smoke test | `node tests/smoke.js site/index.html`: runs the page JS in a DOM stub, renders every tab × filter/gender variant, then **clicks every tab, chip, switch and button**. Fails on a throw, empty output, `undefined` or `NaN` |
 | Real-browser check | `tools/shots.js` (headless Chrome over CDP, both sites, desktop + phone screenshots). See its header for usage |
 | Health | `py -X utf8 tools/health.py` locally (prints only). In CI, `--issue` manages the health issue (§9) |
-| Deploy | `.github/workflows/scout.yml`: push to `main`, every 3 h, or manual (`gh workflow run scout.yml`). Since 2026-11-27 the schedule is tried hourly (`17 * * * *`) and the `guard` job skips it while the live `deals.json` is under 170 min old and its `commit` matches the current one: GitHub dropped most 3-hourly starts (runs came 6–14 h apart). Runs queue instead of cancelling each other (`cancel-in-progress: false`). **Caveat (2026-11-27):** after the switch GitHub started no scheduled run at all for 4+ hours (02:07 to past 06:00 UTC) while githubstatus.com showed Actions operational: its scheduler is best-effort for this repo, so the guard's skip is untested live. Pushes and manual runs always deploy. **Fix (owner said yes, 2026-11-27): the Windows scheduled task `DealScout-Refresh` on the owner's PC** runs `tools/pc_refresh.py` (pyw.exe, no window, only while the owner is logged in) every 30 min and at logon, until 2027-01-18. It starts the workflow (`gh workflow run`) only when the live data is 170+ min old and no run is queued or running (and Card Scout's `cards.yml` the same way at 230+ min, since 2026-11-27); log in `%LOCALAPPDATA%\DealScout\pc_refresh.log`. It works only while the PC is awake (overnight it slept and the data reached 6 h). Remove: `Unregister-ScheduledTask -TaskName DealScout-Refresh -Confirm:$false`. Not a self-dispatching chain of runs: it would hold one of the account's 20 concurrent job slots that the election recording chains need until Dec 15. Order: tests → scrape → smoke → summary → health (always) → Pages. **A failing test blocks the deploy**, so the live site keeps its last good build |
+| Deploy | `.github/workflows/scout.yml`: push to `main`, every 3 h, or manual (`gh workflow run scout.yml`). Since 2026-11-27 the schedule is tried hourly (`17 * * * *`) and the `guard` job skips it while the live `deals.json` is under 170 min old and its `commit` matches the current one: GitHub dropped most 3-hourly starts (runs came 6–14 h apart). Runs queue instead of cancelling each other (`cancel-in-progress: false`). **Caveat (2026-11-27):** after the switch GitHub started no scheduled run at all for 4+ hours (02:07 to past 06:00 UTC) while githubstatus.com showed Actions operational: its scheduler is best-effort for this repo, so the guard's skip is untested live. Pushes and manual runs always deploy. **Fix (owner said yes, 2026-11-27): the Windows scheduled task `DealScout-Refresh` on the owner's PC** runs `tools/pc_refresh.py` (pyw.exe, no window, only while the owner is logged in) every 30 min and at logon, until 2027-01-18. It starts the workflow (`gh workflow run`) only when the live data is 170+ min old and no run is queued or running (and Card Scout's `cards.yml` the same way at 230+ min, since 2026-11-27); log in `%LOCALAPPDATA%\DealScout\pc_refresh.log`. It works only while the PC is awake (overnight it slept and the data reached 6 h). Remove: `Unregister-ScheduledTask -TaskName DealScout-Refresh -Confirm:$false`. Not a self-dispatching chain of runs: it would hold one of the account's 20 concurrent job slots that the election recording chains need until Dec 15. Order: tests → scrape → smoke → summary → health (always) → Pages → archive (§8c). **A failing test blocks the deploy**, so the live site keeps its last good build |
 | Test the alert | `gh workflow run scout.yml -f health_test=true` opens the health issue; the next normal run closes it |
 
-Nothing generated is committed (`site/` is gitignored). Pages source is "GitHub Actions".
+Nothing generated is committed to `main` (`site/` and `archive_out/` are gitignored). Pages source is "GitHub Actions".
+The one exception is the deal archive, which CI commits to its own `archive` branch (§8c).
 
 ---
 
@@ -57,6 +59,8 @@ history.load (previous history.json from the live site)               ─┘    
                                                     scoring.score_all (quality score, tiers)  
                                                     write_outputs -> site/index.html (data embedded),
                                                                      deals.json, deals.csv, history.json
+archive.load_previous (the live deals.json) ──> archive.departures / promos -> archive_out/records.jsonl
+                                                 -> CI `archive` job -> `archive` branch (§8c)
 ```
 
 ---
@@ -209,8 +213,22 @@ in Card Scout, update `stacks.py` in the same change (Card Scout's HANDOFF §4b 
 - Rules learned from the live data: the **title's** date beats the summary's (daily-deal threads list earlier deals with
   their own dates); a **stated date beats relative words** ("Through November 29th ... free shipping ends today" is a Nov 29
   sale); "today" and weekdays count from the **posting** day; days and holidays need a firm end word ("wait until Black
-  Friday" is not an end); "last day" alone is not an end ("Last Day for FREE Shipping"); "by"/"before" are shipping cutoffs;
-  months are whole words ("Decor 3-5"); dates outside posted −1 to +75 days are ignored.
+  Friday" is not an end); "last day" alone is not an end ("Last Day for FREE Shipping"); "by"/"before" are shipping cutoffs,
+  except after a sign-up verb (`ACTION_BY`: "Book by December 2", "Join ... by November 30"; not "order by" or "use by");
+  "Cyber Monday is ending soon" is that day's end (`EVENT_ENDING`); months are whole words ("Decor 3-5"); dates outside
+  posted −1 to +75 days are ignored.
+- **Pages read live (since 2026-12-10, owner: "drop anything where the stated date has passed").** Gym pages and brand
+  homepage banners have no posting date, so they're read with `ends.find_end_seen(text, now)`, which keeps a stated date
+  up to 60 days in the past (and tries last year's date in January). A gym offer past its date gets that `expires` and
+  `scoring.process` drops it. A brand banner past its date is blanked by `shopify.split_ended_promo` (no promo, code or
+  promo item; the store's sale items are live prices and stay), and its text goes to the archive. Before this, a past
+  date was ignored, so "Join by November 30" and "CYBER MONDAY IS ENDING SOON" stayed up in December with no end date.
+  A banner that just says "Black Friday Sale" with no end words stays: that is not a stated date.
+- **Marked expired:** `scoring.EXPIRED` ("(Expired) ...", "[Dead]", "Expired:", "deal has expired", "no longer
+  available") removes the deal (Slickdeals had "(Expired) Apple - 11-inch iPad Air" on 2026-12-10). The old -40 catch
+  matched bare "dead" and "until sold out", which sank "Red Dead Redemption PS5 $14.99" and "...the Dead of Winter";
+  the catch is now "May be sold out" only (`sold out` not after "until"/"while", `out of stock`).
+- `process(raw, dropped)` appends each removed deal as `(item, "ended" | "expired", end ISO)` for the archive.
 - **DealNews's `<expires>` is "posted + 90 days" when it doesn't know** (223 of ~500 posts on 2026-11-26): ignored, as is
   anything more than 45 days out. The rest (1-36 days) are real.
 - Coverage on 2026-11-26: about 1 in 4 deals on the page has an end date, mostly DealNews plus ~65 from the text.
@@ -218,12 +236,40 @@ in Card Scout, update `stacks.py` in the same change (Card Scout's HANDOFF §4b 
   out within a day, ~90% within three days. Dropping out of a feed isn't always the sale ending (RSS only shows the newest
   posts), so it's a lower bound. The "How it works" tab says so.
 
+## 8c. The deal archive (`archive.py`, 2026-12-10)
+
+Owner: "We can archive the deals to use as benchmarks." Every deal the page showed is archived once when it comes off.
+- **How:** `archive.load_previous` reads the previous page (the live `deals.json` in CI; locally `site/deals.json` before
+  it's overwritten). `archive.departures` writes a record for each deal on it that isn't on this run's page, with a
+  `reason`: `ended` (stated date passed), `expired` (title says so), `delisted` (in no feed or store sale any more) or
+  `off_page` (still listed, ranked off; archived again if it returns and leaves). Each record is the page item plus
+  `key`, `last_seen`, `archived`, `ended`, and the history's `min_price` / `price_series`. `archive.promos` records brand
+  banners that `ended`, were `replaced` or `removed` (call it before `history.apply_promos`, which overwrites the old
+  text); `hist["promos"]` marks them (`ended`, `gone`) so each is archived once, and a banner that comes back unchanged
+  is not NEW.
+- **Matching:** page items carry `hk` (the history key) when it differs from their link; older pages are matched by link.
+- **Storage:** `archive_out/records.jsonl` + `meta.json` (gitignored) -> uploaded by the build job -> the `archive` job
+  (after a successful deploy; it and `final-snapshot` are the only jobs with `contents: write`, and neither runs scraper
+  code) commits it to the **`archive` branch** as
+  `deals/YYYY-MM/<build time>.jsonl`. The branch's README lists every field. It is protected (no force-push, no
+  deletion). `backfill/` holds the live history.json and deals.json from 03:33 UTC Dec 10, 2026, taken before history
+  pruning (30 days) would drop the Black Friday weeks: 34,555 deals' prices since Nov 18, without titles.
+  `final-snapshot` saves the last page and history to `final/` once, on the first scheduled run after `END_DATE`.
+- **If the previous page can't be read** nothing is archived that run, and the health issue gets a note. A run that
+  doesn't deploy archives nothing; the next one compares against the page that is still live, so nothing is lost or
+  doubled. If the `archive` job itself fails after a deploy (it retries the push 3 times), that run's records are
+  lost; the run shows as failed in Actions and the records stay downloadable as the `archive-records` artifact for 7
+  days.
+- **Reading it:** `git fetch origin archive` and `git show origin/archive:README.md`, or browse the branch on GitHub.
+
 ---
 
 ## 9. Health issue (`tools/health.py`)
 
 Runs last, `if: always()`, with each step's outcome. Problems: a failed CI step, under 85% of sources online (Reddit
 excluded), fewer than max(60, 60%) of brand stores readable, under 1,000 deals or 400 clothing deals, or a critical feed empty.
+Notes, which don't open the issue on their own: history reset, Card Scout data unavailable, previous page unreadable (nothing
+archived that run, §8c).
 It keeps **one** issue titled "Site health: needs attention": creates it, edits it and comments when the problem list
 changes (signature in an HTML comment), and closes it when clear. Needs `permissions: issues: write`. Verified end to end
 on 2026-11-18 (issue #1 opened by the test switch and closed by the next run).

@@ -47,8 +47,6 @@ PROPER = re.compile(r"\b(black friday|cyber monday|cyber week|new year|thanksgiv
                     r"friday|saturday|sunday|january|february|march|april|june|july|august|september|october|"
                     r"november|december)\b", re.I)
 KEEP_CAPS = re.compile(r"\b(?:NYC|BOGO|YMCA|JCC|LA|NY|BF|BFCM|PLUS|PF)\b|\bGO!")
-# "Join ... by November 30" is the offer's end (ends.py leaves "by" alone: "order by 12/20 for Christmas delivery")
-JOIN_BY = re.compile(r"\b((?:join|sign up|enrol\w*|register)\b[^.!?]{0,80}?)\bby\b", re.I)
 
 
 def _sentence_case(s: str) -> str:
@@ -154,7 +152,9 @@ def gym_item(g: dict, url: str, offer: str) -> Item:
     it = Item(title=f"{g['name']}: {short(offer)}", link=url, source=f"Gym site: {g['name']}", kind="deal",
               store=g["name"], published=NOW.isoformat(), age_days=0.0, history_key=f"gym:{urlsplit(url).netloc}",
               summary=offer)
-    end = ENDS.find_end(JOIN_BY.sub(r"\1ends", offer), NOW)
+    # "Join ... by November 30" is the offer's end (ends.ACTION_BY). The page is read now, so a date that has passed
+    # is kept: scoring.process then drops the offer as ended, and the archive records it.
+    end = ENDS.find_end_seen(offer, NOW)
     if end:
         it.expires = end.isoformat()
     it.where = where_line(g)

@@ -88,6 +88,19 @@ def parse_date(s: str) -> datetime | None:
     return d
 
 
+TRACKING = re.compile(r"^(?:utm_|iref$|ref$|ref_$|cmpid$|cid$|clickid$|affid$|mc_)", re.I)
+
+
+def strip_tracking(url: str) -> str:
+    """Drop analytics query params (utm_*, iref...) but keep the host exactly as given (the page's links)."""
+    try:
+        p = urlsplit(url)
+    except ValueError:
+        return url
+    q = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True) if not TRACKING.match(k)]
+    return urlunsplit((p.scheme, p.netloc, p.path, urlencode(q), p.fragment))
+
+
 def normalize_link(url: str) -> str:
     try:
         p = urlsplit(url)
