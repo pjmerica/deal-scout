@@ -104,7 +104,8 @@ deals, a discount, an all-time low, a pre-order, in stock, a promotion.
 **`MAX_WATCHED` 600 → 800.** The first live build with these rules had 684 watched deals on the page. 84 of them
 (42 Switch, 29 PS5) were past the 600 guaranteed places and got in only through ordinary slots, where a low-scoring
 game deal can lose. Each watched item's share (`MAX_WATCHED_PER_LABEL`, 200) is now guaranteed again. The page
-isn't any bigger: watched deals come out of the same total.
+isn't any bigger: watched deals come out of the same total. Result on the next build (538080a): Switch 155 → 186,
+PS5 99 → 124, Home gym gear 37 → 67. Those deals had been dropped, not just moved to ordinary slots.
 
 **Checked:**
 - A full local run on 2026-12-23 found **157 Nintendo Switch deals and 101 PS5 deals**. The live site had 62 for
