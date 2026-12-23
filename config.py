@@ -197,7 +197,7 @@ WATCH_SUB_MULTI = {"Gym deals"}
 # Sources whose every item is on the Watching list (source name prefix -> label)
 WATCH_SOURCES = {"Gym site:": "Gym deals"}
 # Cap on watched deals kept regardless of rank; past it they compete for ordinary page slots
-MAX_WATCHED = 600  # 400 until 2026-11-27, when Jackets & coats was added
+MAX_WATCHED = 800  # 400 until 2026-11-27 (Jackets & coats added), 600 until 2026-12-23 (all Switch + PS5)
 MAX_WATCHED_PER_LABEL = 200  # each watched thing's guaranteed share, so one can't crowd out the others
 # Names that open a sale headline, for deals with no store (scoring.LEAD_STORE_RE), besides the Slickdeals store slugs
 # (feeds.SLUG_NAMES) and brands with a known sale level (brands.BASELINE). Retailers count before a dash too
