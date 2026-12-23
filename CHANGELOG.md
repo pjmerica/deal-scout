@@ -9,6 +9,65 @@ Live site: https://pjmerica.github.io/deal-scout/ · Repo: pjmerica/deal-scout
 
 ---
 
+## 2026-12-22
+
+### Hourly refreshes around the clock, and a few bad deals no longer freeze the site
+Owner: "deal scout keeps failing. We should make it more recurring and see if we can keep it going for free.. and make
+it as good as possible."
+
+**What failed.** Every build from 09:01 UTC Dec 22 failed at the page smoke test, 13 in a row, so the site kept Dec
+22 01:22's deals for 25 hours. The page code was fine. A Slickdeals post ("Vineyard Vines 50% Off Holiday
+Favorites") had as its whole description a forum-shortened URL ending in "-undefined". When the post was new, the
+"new only" view showed it, and the test reads any "undefined" on the page as a code bug. This was the second freeze
+this month: from Dec 2 to Dec 9, a test that read today's date stopped 19 builds. Both times the scraper was fine and
+one strict check held back every refresh.
+
+**Fixed:**
+- **The smoke test checks only the page code.** It now spells "undefined" and "NaN" differently inside the data's
+  strings before rendering (`scrub` in `tests/smoke.js`), so only text the page code prints can trip the check.
+  `tests/smoke.js` now builds a fresh page context for each run.
+- **Summaries that are only a link are dropped** (`deal_scout.page_summary`). They say nothing about the deal.
+- **Scheduled and manual builds work around a few bad deals.**
+  - When the page test fails, `tests/smoke.js --find-bad quarantine.json` bisects for the deals that cause it: up to
+    10, within an 8-minute budget, about 1 minute per deal.
+  - `tools/quarantine.py` drops them from `deals.json`, the page's embedded data and the CSV.
+  - The smoke test must then pass, and the build goes live.
+  - If no small set of deals explains the failure, it's a page bug and the build stops as before.
+  - Checked by hand:
+    - Today's Vineyard Vines deal marked as new fails the old test and passes the new one.
+    - A deal with a text price (the page printed "$NaN") is found by itself among 2,472 in 67 s; the page passes
+      without it.
+    - A broken `render()` stops the build within a second.
+- **A test that fails only because of the date no longer blocks scheduled builds.**
+  - A scheduled or manual build whose logic tests fail goes on if this commit's push run passed them (looked up with
+    `gh run list --commit`; needs `actions: read`). The code was tested when it was pushed, so the failure comes from
+    the date or the data.
+  - The health issue says so (`TESTS_LATE`).
+- **Pushes still have to pass everything.**
+- `tools/health.py` lists the deals that were left off: 5 or more is a problem that opens the issue, fewer is a note.
+
+**More recurring, still free:**
+- **New `keeper.yml`** (`tools/keeper.py`) is one long GitHub Actions job.
+  - Every 5 minutes it reads the live data, and once the data is 55 minutes old it starts `scout.yml`.
+  - It waits if a build is queued or running, and for 50 minutes after a failed build, so a broken build is retried
+    hourly instead of every check.
+  - After 345 minutes, under GitHub's 6-hour job limit, it starts its own successor and exits.
+  - Its hourly cron only restarts the chain if it breaks. A keeper gives way to an older one that has run 3+ minutes
+    (its parent excepted), so duplicates end within one check.
+  - It is free because public repos pay nothing for Actions minutes. It holds 1 of the account's 20 concurrent job
+    slots; in November this kind of chain was ruled out only because the election recording chains needed the slots
+    until Dec 15.
+  - It stops at `END_DATE` (2027-01-17, unchanged) and starts no successor.
+- **`scout.yml`'s guard** now skips a scheduled run only while the data is under 55 minutes old (was 170). Its hourly
+  cron is the second layer.
+- **The PC task (`tools/pc_refresh.py`) is now the third layer.**
+  - It starts Deal Scout at 2+ hours (was 170 minutes).
+  - Like the keeper, it waits 50 minutes after a failed build: on Dec 22 it had started 8 builds that all failed the
+    same way.
+- Tests: `test_lone_url_summaries_dropped`, `test_quarantine_drops_blamed_deals`,
+  `test_keeper_decides_when_to_scrape_and_when_to_give_way`.
+- Docs: README "Refresh schedule", HANDOFF §1 (decision row) and the Deploy row.
+
 ## 2026-12-10
 
 ### Fix: archived promos' `last_seen` comes from the previous page

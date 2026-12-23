@@ -2,9 +2,9 @@ name: Scrape deals & deploy Pages
 
 on:
   schedule:
-    # Every 3 hours, as the owner chose. GitHub drops most scheduled starts (runs came 6-14 h apart, Nov 19-27), so
-    # it is tried hourly and the guard below skips the run while the live data is under ~3 h old and built from the
-    # current commit. Scrapes still happen at most every ~3 h (hourly scrapes were declined, HANDOFF §1).
+    # Hourly since 2026-12-22 (owner: "make it more recurring"; it was every ~3 h). keeper.yml starts this workflow
+    # every hour; GitHub's scheduler is best-effort (runs came 3-14 h apart), so this cron is a backstop, and the guard
+    # below skips it while the live data is under an hour old and built from the current commit.
     - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: read              # the Logic tests step looks up this commit's push run
   pages: write
   id-token: write
   issues: write              # tools/health.py opens/closes the "Site health: needs attention" issue
@@ -39,7 +40,7 @@ jobs:
       - id: check
         env:
           END_DATE: "2027-01-17"
-          MIN_AGE_MIN: "170"
+          MIN_AGE_MIN: "55"
         run: |
           run=true
           if [ "${{ github.event_name }}" = "schedule" ]; then
@@ -55,7 +56,7 @@ jobs:
                 age=$(( ($(date -u +%s) - gen_s) / 60 ))
                 if [ "$age" -lt "$MIN_AGE_MIN" ] && [ "$built" = "${GITHUB_SHA:0:12}" ]; then
                   run=false
-                  echo "Skipped: the live data is $age min old and built from this commit (runs at most every ~3 h)." >> "$GITHUB_STEP_SUMMARY"
+                  echo "Skipped: the live data is $age min old and built from this commit (scrapes run about hourly)." >> "$GITHUB_STEP_SUMMARY"
                 fi
               fi
             fi
@@ -73,18 +74,51 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+      # A push must pass the tests. A scheduled or manual run builds code that already passed them when it was pushed,
+      # so a failure then comes from the date, not the code (Dec 2-9: a test that read today's date stopped 19 builds and
+      # froze the site for a week). Such a run reports the failure (health issue) and builds anyway. If this commit's
+      # push run can't be found or didn't pass its tests, it stops as before.
       - name: Logic tests
         id: tests
-        run: python tests/test_scoring.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if python tests/test_scoring.py; then exit 0; fi
+          [ "${{ github.event_name }}" != push ] || exit 1
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow scout.yml --commit "$GITHUB_SHA" --event push \
+                     --limit 5 --json databaseId -q '.[].databaseId' |
+                   while read -r id; do
+                     gh run view "$id" --repo "$GITHUB_REPOSITORY" --json jobs \
+                       -q '.jobs[].steps[] | select(.name == "Logic tests") | .conclusion'
+                   done | grep -c '^success$' || true)
+          if [ "${passed:-0}" -gt 0 ]; then
+            echo "late=1" >> "$GITHUB_OUTPUT"
+            echo "::warning::Logic tests failed on code that passed them when it was pushed (a date- or data-dependent test). Building anyway."
+            exit 0
+          fi
+          exit 1
       - name: Scrape
         id: scrape
         env:
           REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
           REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
         run: python deal_scout.py | tee scrape.log
+      # A push must pass as is. A scheduled or manual run that fails looks for the few deals that break the page
+      # (--find-bad, at most 10), drops them (tools/quarantine.py) and must pass again; the health issue lists them. A
+      # failure no small set of deals explains is a page bug and stops the build as before.
       - name: Page smoke test (every tab and control against the fresh data)
         id: smoke
-        run: node tests/smoke.js site/index.html
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then node tests/smoke.js site/index.html; exit; fi
+          set +e
+          node tests/smoke.js site/index.html --find-bad quarantine.json
+          code=$?
+          set -e
+          [ "$code" -eq 0 ] && exit 0
+          [ "$code" -eq 3 ] || exit 1
+          python tools/quarantine.py quarantine.json
+          node tests/smoke.js site/index.html
+          echo "::warning::$(jq length quarantine.json) deal(s) broke the page and were left off; see the health issue."
       - name: Job summary
         if: always()
         run: |
@@ -99,6 +133,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TESTS_OUTCOME: ${{ steps.tests.outcome }}
+          TESTS_LATE: ${{ steps.tests.outputs.late }}
           SCRAPE_OUTCOME: ${{ steps.scrape.outcome }}
           SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
           HEALTH_TEST: ${{ inputs.health_test && '1' || '' }}

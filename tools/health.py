@@ -38,6 +38,22 @@ def check() -> tuple[list[str], list[str]]:
         outcome = os.environ.get(f"{step}_OUTCOME", "")
         if outcome and outcome != "success":
             problems.append(f"CI step **{step.lower()}** {outcome}")
+    if os.environ.get("TESTS_LATE") == "1":
+        problems.append("Logic tests failed on code that passed them when it was pushed, so the failure comes from the "
+                        "date or the data (fix the test). The site was built and updated anyway.")
+    quarantined = SITE.parent / "quarantine.json"
+    if quarantined.exists():
+        try:
+            bad = json.loads(quarantined.read_text(encoding="utf-8"))
+        except ValueError:
+            bad = []
+        if bad:
+            lines = "; ".join(f"{b.get('title', '')[:70]} ({b.get('link', '')[:80]})" for b in bad[:10])
+            msg = (f"{len(bad)} deal(s) broke the page and were left off this build: {lines}. First error: "
+                   f"`{(bad[0].get('error') or '')[:160]}`. The site updated without them; fix the page code or the "
+                   f"parser for this kind of deal.")
+            # a couple of odd deals is worth a look but not an email; many means a real bug
+            (problems if len(bad) >= 5 else notes).append(msg)
     path = SITE / "deals.json"
     if not path.exists():
         problems.append("`site/deals.json` was not produced (the scrape crashed before writing output)")

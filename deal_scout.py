@@ -157,6 +157,16 @@ def page_items(items: list[Item]) -> list[Item]:
     return keep
 
 
+LONE_URL = re.compile(r"\s*(?:https?://|www\.)\S*\s*", re.I)
+
+
+def page_summary(s: str) -> str:
+    """The summary a card shows: empty when it is only a link. A Slickdeals post whose whole description was a
+    forum-shortened URL ("https://www.vineyardvines.com/cat...-undefined") said nothing about the deal, and its
+    "-undefined" stopped 13 builds in a row (2026-12-22)."""
+    return "" if not s or LONE_URL.fullmatch(s) else s[:200]
+
+
 def write_outputs(items, keep, status, brand_sales, hist, stack_data, archived: dict | None = None) -> Path:
     SITE.mkdir(exist_ok=True)
     arts = [i for i in items if i.kind == "article"]
@@ -174,7 +184,9 @@ def write_outputs(items, keep, status, brand_sales, hist, stack_data, archived: 
         if it.source.startswith("Brand store"):
             d.pop("summary", None)  # boilerplate for brand-store items
         elif d.get("summary"):
-            d["summary"] = d["summary"][:200]
+            d["summary"] = page_summary(d["summary"])
+            if not d["summary"]:
+                del d["summary"]
         if len(it.sources) <= 1:
             d.pop("sources", None)
         d["link"] = strip_tracking(it.link)

@@ -154,11 +154,27 @@ throttled stores slowly. Repeated local runs in a short time will see fewer stor
 
 ## Refresh schedule
 
-The workflow is meant to run about every 3 hours (Card Scout's every 4). GitHub's own scheduler fires it only every 6–14 hours, so since
-2026-11-27 the Windows scheduled task `DealScout-Refresh` on the owner's PC runs `tools/pc_refresh.py` every 30
-minutes and at logon. The script starts each site's workflow only when its live data is old enough (Deal Scout 170+
-minutes, Card Scout 230+) and no run is already going. It stops after 2027-01-17, and works only while the PC is awake. Log:
-`%LOCALAPPDATA%\DealScout\pc_refresh.log`. Remove it with `Unregister-ScheduledTask -TaskName DealScout-Refresh -Confirm:$false`.
+Deal Scout scrapes about **every hour, around the clock** (since 2026-12-22; it was every ~3 hours). Three layers
+start the build workflow, `scout.yml`, so one failing layer doesn't stop the site:
+
+1. **`keeper.yml`, the main one.** One long GitHub Actions job (`tools/keeper.py`) checks the live data every 5
+   minutes and starts a scrape once it is 55 minutes old. After a failed build it waits 50 minutes before trying
+   again. Before GitHub's 6-hour job limit it starts its own successor, so it never stops; its hourly cron only
+   restarts the chain if it breaks. It is free, because public repos pay nothing for Actions minutes, and it holds one
+   of the account's 20 concurrent job slots. Stop it with `gh workflow disable keeper.yml` and cancel its running run.
+2. **`scout.yml`'s own hourly cron.** GitHub's scheduler often starts it hours late. A run is skipped while the data is
+   under an hour old.
+3. **The owner's PC.** The Windows task `DealScout-Refresh` runs `tools/pc_refresh.py` every 30 minutes and at logon,
+   and starts a build when Deal Scout's data is 2+ hours old (Card Scout's 230+ minutes), unless one is running or
+   failed in the last 50 minutes. It works only while the PC is awake. Log: `%LOCALAPPDATA%\DealScout\pc_refresh.log`.
+   Remove it with `Unregister-ScheduledTask -TaskName DealScout-Refresh -Confirm:$false`.
+
+All three stop after 2027-01-17, the site's planned end.
+
+**A few bad deals no longer freeze the site.** A scheduled build whose page test fails finds the deals that cause it
+(`tests/smoke.js --find-bad`, up to 10), leaves them off (`tools/quarantine.py`) and goes live. A logic test that fails
+on code that passed it when pushed (a date-dependent test) is reported and the build goes on. The "Site health" issue
+lists both. Pushes still have to pass everything.
 
 ## Enable Reddit (optional)
 

@@ -1,0 +1,40 @@
+name: Keep the site refreshing
+
+# Owner, 2026-12-22: "deal scout keeps failing. We should make it more recurring and see if we can keep it going for
+# free". One long job (tools/keeper.py) starts a scrape (scout.yml) whenever the live data is ~an hour old, and before
+# GitHub's 6-hour job limit it starts its own successor, so it runs around the clock. Free: public repos pay nothing
+# for Actions minutes on standard runners; it holds 1 of the account's 20 concurrent job slots.
+# The hourly cron is only a backstop that restarts the chain if it breaks: a backstop run stops within seconds while
+# an older keeper is running. Stop it: `gh workflow disable keeper.yml` (and cancel the running keeper run).
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+    inputs:
+      parent:
+        description: "Run id of the keeper handing over (set by the chain; leave empty to start one by hand)"
+        type: string
+        default: ""
+
+permissions:
+  actions: write     # start scout.yml and the next keeper run (workflow_dispatch is allowed with GITHUB_TOKEN)
+  contents: read
+
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: tools
+      - name: Keep the site refreshing (hands off to the next keeper after ~5h45m)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARENT: ${{ inputs.parent }}
+          END_DATE: "2027-01-17"     # the site's planned end (HANDOFF §1): no scrapes, no successor after it
+          TARGET_AGE_MIN: "55"       # scrape when the live data is this old: about hourly
+          RETRY_GAP_MIN: "50"        # after a failed build, wait this long before trying again
+          CHECK_EVERY_S: "300"
+          RUN_FOR_MIN: "345"
+        run: python3 tools/keeper.py

@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """
-Keep Deal Scout (every ~3 h) and Card Scout (every ~4 h) on their refresh cadence from the owner's PC.
+Backstop refreshes for Deal Scout and Card Scout (every ~4 h) from the owner's PC.
 Set up 2026-11-27 for Deal Scout (owner: "yeah set it up"); Card Scout added the same day ("yeah do that").
 
 GitHub's scheduler is best-effort for these repos: scheduled runs came 6-14 hours apart (Card Scout 8-13), and none
 started for 4+ hours after Deal Scout's cron was made hourly. This script is run by the Windows scheduled task
 "DealScout-Refresh" every 30 minutes and at logon (only while the owner is logged in; no window: pyw.exe). For each
-site it starts the build workflow only when the live data is that site's max age old or older and no run of it is
-already queued or running, so scrapes stay at the owner's cadence (hourly scrapes were declined). It does nothing
-after END_DATE.
+site it starts the build workflow only when the live data is that site's max age old or older, no run of it is
+already queued or running, and none failed in the last RETRY_GAP_MIN (on Dec 22 it started 8 builds that all failed
+the same way). It does nothing after END_DATE.
+
+Since 2026-12-22 Deal Scout's own keeper.yml starts a scrape every hour around the clock, so for Deal Scout this is the
+third layer (keeper, then GitHub's cron, then the PC): it steps in only when the data is 2 hours old.
 
     py tools/pc_refresh.py --dry-run                 # say what it would do
     py tools/pc_refresh.py --max-age 0 --dry-run     # force the "start" path (dry run)
@@ -31,14 +34,15 @@ import urllib.request
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-# max_age: just under each workflow's cadence. Deal Scout's matches scout.yml's guard (170 min).
+# max_age: Deal Scout is scraped hourly by keeper.yml, so the PC steps in at 2 h; Card Scout just under its cadence.
 SITES = [
     {"name": "Deal Scout", "repo": "pjmerica/deal-scout", "workflow": "scout.yml",
-     "data": "https://pjmerica.github.io/deal-scout/deals.json", "max_age": 170},
+     "data": "https://pjmerica.github.io/deal-scout/deals.json", "max_age": 120},
     {"name": "Card Scout", "repo": "pjmerica/card-scout", "workflow": "cards.yml",
      "data": "https://pjmerica.github.io/card-scout/cards.json", "max_age": 230},
 ]
 END_DATE = date(2027, 1, 17)   # both sites' planned end (HANDOFF §1); their workflows' guards have the same date
+RETRY_GAP_MIN = 50             # after a failed build, wait this long before starting another (same as keeper.py)
 LOG = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "DealScout" / "pc_refresh.log"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pyw has no console; don't flash one for gh
 
@@ -74,11 +78,21 @@ def gh(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run([exe, *args], capture_output=True, text=True, timeout=60, creationflags=NO_WINDOW)
 
 
-def run_pending(site: dict) -> bool:
-    r = gh("run", "list", "--repo", site["repo"], "--workflow", site["workflow"], "--limit", "3", "--json", "status")
+def busy_or_failing(site: dict) -> str:
+    """Why not to start a build now ("" = go ahead): one is queued or running, or one failed in the last
+    RETRY_GAP_MIN minutes."""
+    r = gh("run", "list", "--repo", site["repo"], "--workflow", site["workflow"], "--limit", "5",
+           "--json", "status,conclusion,createdAt")
     if r.returncode != 0:
-        return False
-    return any(x.get("status") in ("queued", "in_progress", "waiting", "pending") for x in json.loads(r.stdout or "[]"))
+        return ""
+    now = datetime.now(timezone.utc)
+    for x in json.loads(r.stdout or "[]"):
+        if x.get("status") in ("queued", "in_progress", "waiting", "pending", "requested"):
+            return "a run is already queued or running"
+        made = datetime.fromisoformat(x["createdAt"].replace("Z", "+00:00")) if x.get("createdAt") else None
+        if x.get("conclusion") == "failure" and made and (now - made).total_seconds() < RETRY_GAP_MIN * 60:
+            return f"a run failed {(now - made).total_seconds() / 60:.0f} min ago (retry after {RETRY_GAP_MIN})"
+    return ""
 
 
 def refresh(site: dict, dry_run: bool, max_age: float | None) -> int:
@@ -88,8 +102,9 @@ def refresh(site: dict, dry_run: bool, max_age: float | None) -> int:
         log(f"{name}: fresh, data is {age:.0f} min old, skip")
         return 0
     why = "data unreadable" if age is None else f"data is {age:.0f} min old"
-    if run_pending(site):
-        log(f"{name}: {why}, but a run is already queued or running: skip")
+    wait = busy_or_failing(site)
+    if wait:
+        log(f"{name}: {why}, but {wait}: skip")
         return 0
     if dry_run:
         log(f"{name}: {why}: would start {site['workflow']} (dry run)")

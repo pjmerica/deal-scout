@@ -1157,6 +1157,68 @@ def test_more_classification_fixes():
     assert mk("Old Navy Socks: Buy 2, Get 1 Free").pct_off == 33
 
 
+def test_lone_url_summaries_dropped():
+    # 2026-12-22: a Slickdeals description that was only a forum-shortened link ended in "-undefined" and stopped the
+    # page smoke test for 25 hours. A summary that is only a link says nothing; real text stays (cut at 200).
+    from deal_scout import page_summary
+    assert page_summary("https://www.vineyardvines.com/cat...-undefined") == ""
+    assert page_summary("  www.example.com/sale  ") == ""
+    assert page_summary("") == ""
+    assert page_summary("Vineyard Vines has 30% off sitewide: https://www.vineyardvines.com/sale") != ""
+    assert len(page_summary("x" * 500)) == 200
+
+
+def test_quarantine_drops_blamed_deals():
+    # scout.yml: the smoke test names the deals that break the page (--find-bad), tools/quarantine.py drops them
+    # from deals.json and from the page's embedded copy, then the smoke test runs again (2026-12-22)
+    import json as _json
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+    import quarantine as Q
+    data = {"generated": "2026-12-22T10:00:00+00:00", "commit": "abc",
+            "counts": {"total": 3, "deals": 3, "clothing": 2, "brands": 2},
+            "items": [{"title": "A", "is_clothing": True}, {"title": "B </script>", "is_clothing": True}, {"title": "C"}],
+            "brand_sales": [{"store": "S1"}, {"store": "S2"}]}
+    new = Q.drop(data, [{"list": "items", "index": 1}, {"list": "brand_sales", "index": 0}])
+    assert [x["title"] for x in new["items"]] == ["A", "C"]
+    assert [x["store"] for x in new["brand_sales"]] == ["S2"]
+    assert new["counts"] == {"total": 2, "deals": 2, "clothing": 1, "brands": 1, "quarantined": 2}
+    assert data["counts"]["total"] == 3 and len(data["items"]) == 3          # the input is not changed
+    assert list(new)[:2] == ["generated", "commit"]                          # the guards read these first
+    page = "<script>\nconst X = 1;\nconst DATA = {\"old\": 1};\nrender();\n</script>"
+    out = Q.page_with(page, data)
+    line = out.split("\n")[2]
+    assert line.startswith("const DATA = {") and line.endswith("};") and "<\\/script>" in line
+    assert _json.loads(line[len("const DATA = "):-1]) == data
+    assert out.endswith("\nrender();\n</script>")
+
+
+def test_keeper_decides_when_to_scrape_and_when_to_give_way():
+    # keeper.yml (2026-12-22): scrape hourly, never on top of a running build, and only hourly after a failure
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+    import keeper as K
+    from datetime import datetime as _dt, timezone as _tz
+    now = _dt(2026, 12, 22, 12, 0, tzinfo=_tz.utc)
+    done = {"databaseId": 1, "status": "completed", "conclusion": "success", "createdAt": "2026-12-22T10:00:00Z"}
+    assert K.decide(20, [done], now)[0] is False                                    # fresh
+    assert K.decide(70, [done], now) == (True, "data is 70 min old")
+    assert K.decide(None, [], now) == (True, "data unreadable")
+    running = {"databaseId": 2, "status": "in_progress", "conclusion": "", "createdAt": "2026-12-22T11:58:00Z"}
+    assert K.decide(70, [running, done], now)[0] is False                           # a build is already running
+    failed = {"databaseId": 3, "status": "completed", "conclusion": "failure", "createdAt": "2026-12-22T11:30:00Z"}
+    ok, why = K.decide(90, [failed, done], now)
+    assert ok is False and "failed 30 min ago" in why                               # back off after a failure
+    failed["createdAt"] = "2026-12-22T11:00:00Z"
+    assert K.decide(120, [failed, done], now)[0] is True                            # ... for 50 minutes
+    # two keepers: the younger gives way to an older one that has run a few minutes, never to its own parent
+    older = {"databaseId": 100, "status": "in_progress", "startedAt": "2026-12-22T09:00:00Z"}
+    just_started = {"databaseId": 101, "status": "in_progress", "startedAt": "2026-12-22T11:59:00Z"}
+    assert K.older_keeper(200, None, [older], now) == 100
+    assert K.older_keeper(200, 100, [older], now) is None                           # the parent handing over
+    assert K.older_keeper(200, None, [just_started], now) is None                   # a backstop run that will stop
+    assert K.older_keeper(50, None, [older], now) is None                           # the older one keeps going
+    assert K.older_keeper(200, None, [dict(older, status="completed")], now) is None
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

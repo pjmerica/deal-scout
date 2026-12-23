@@ -2,48 +2,45 @@
 //  1. render every tab x filter/gender variant (fails on throw, empty output, "undefined"/NaN)
 //  2. CLICK every wired control (tabs, chips, segmented switches, buttons) so a broken
 //     onclick handler fails CI too (e.g. 2026-11-18: tab clicks threw on a removed state field)
-// Usage: node tests/smoke.js site/index.html
+//
+// "undefined"/NaN means the PAGE CODE printed a missing value. Deal text can contain those words for real (2026-12-22:
+// a Slickdeals post whose whole description was a Vineyard Vines URL ending in "-undefined" failed 13 builds in a row
+// and froze the site for 25 hours), so string values in the data are scrubbed before the check.
+//
+// Usage:
+//   node tests/smoke.js site/index.html                      # pass/fail
+//   node tests/smoke.js site/index.html --find-bad out.json  # on a failure, find the deals that cause it
+// --find-bad (scheduled builds, see scout.yml): when the page fails, it removes deals one at a time by bisection until
+// the failure goes away, writes [{list, index, title, link, store, error}] to out.json and exits 3. tools/quarantine.py
+// then drops them from the page and the smoke test runs again. If no small set of deals explains the failure (a real
+// bug in the page code), it exits 1 and the build stops as before.
 const fs = require('fs');
 const vm = require('vm');
 
-const file = process.argv[2] || 'site/index.html';
+const args = process.argv.slice(2);
+const file = args.find(a => !a.startsWith('--')) || 'site/index.html';
+const fbIdx = args.indexOf('--find-bad');
+const findBadOut = fbIdx >= 0 ? args[fbIdx + 1] : null;
+const MAX_BAD = 10;               // more culprits than this is a code bug, not a few odd deals
+const FIND_BUDGET_MS = 8 * 60e3;  // give up searching after this long
+
 const html = fs.readFileSync(file, 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 if (!scripts.length) throw new Error('no inline script found');
+const script = scripts[scripts.length - 1];
+const DATA_AT = script.indexOf('const DATA = ');
+if (DATA_AT < 0) throw new Error('no "const DATA = " in the page script');
+const DATA_END = script.indexOf('\n', DATA_AT);
+const DATA = JSON.parse(script.slice(DATA_AT + 13, DATA_END).replace(/;\s*$/, ''));
 
-const els = {};
-function el(id) {
-  if (!els[id]) els[id] = { id, innerHTML: '', textContent: '', value: '', href: '', offsetTop: 0, style: {}, dataset: {},
-    setAttribute() {}, getAttribute() { return null; }, focus() {}, setSelectionRange() {}, querySelectorAll: qsa };
-  return els[id];
+// Deal text is not page output: "undefined"/"NaN" inside a scraped string is real text, so it is spelled differently
+// for the test. Keys and non-strings are untouched.
+function scrub(v) {
+  if (typeof v === 'string') return v.replace(/undefined/g, 'undef_ined').replace(/NaN/g, 'N_aN');
+  if (Array.isArray(v)) return v.map(scrub);
+  if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = scrub(v[k]); return o; }
+  return v;
 }
-// Minimal querySelectorAll: builds stub elements (with dataset) from the rendered HTML,
-// so handlers the page assigns can be clicked afterwards.
-const lastLists = [];
-function qsa(sel) {
-  let src, attrRe;
-  if (sel === '#tabs button') { src = el('tabs').innerHTML; attrRe = /data-tab="([^"]*)"/g; }
-  else if (sel.includes('[data-g]')) { src = el('main').innerHTML; attrRe = /data-g="([^"]*)"/g; }
-  else if (sel.includes('[data-v]')) { src = el('main').innerHTML; attrRe = /<button[^>]*data-v="([^"]*)"/g; }
-  else if (sel === '.chip') { src = el('main').innerHTML; attrRe = /class="chip[^"]*" data-k="([^"]*)" data-v="([^"]*)"/g; }
-  else return [];
-  const out = [...src.matchAll(attrRe)].map(m => {
-    const unesc = s => s.replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/&quot;/g, '"');
-    const ds = sel === '#tabs button' ? { tab: m[1] } : sel.includes('[data-g]') ? { g: unesc(m[1]) }
-             : sel === '.chip' ? { k: m[1], v: unesc(m[2]) } : { v: unesc(m[1]) };
-    return { dataset: ds, onclick: null };
-  });
-  lastLists.push(out);
-  return out;
-}
-const document = { getElementById: el, querySelectorAll: qsa, addEventListener() {}, body: { appendChild() {} },
-  documentElement: { setAttribute() {}, getAttribute() { return null; } } };
-const ctx = { document, console, Date, Math, JSON, Set, Map, Object, Array, String, Number, RegExp, Error,
-  localStorage: { getItem: () => null, setItem() {} }, matchMedia: () => ({ matches: false }),
-  window: { scrollTo() {}, scrollY: 0 } };
-ctx.__lastLists = lastLists;
-ctx.__el = el;
-vm.createContext(ctx);
 
 const harness = `
 ;globalThis.__run = () => {
@@ -121,8 +118,110 @@ const harness = `
   out.clicks = clicks;
   return out;
 };`;
-vm.runInContext(scripts[scripts.length - 1] + harness, ctx, { filename: 'page.js' });
-const res = ctx.__run();
-if (!el('stats').innerHTML.includes('stat')) throw new Error('header stats did not render');
-if (res.clicks < 30) throw new Error('too few controls exercised: ' + res.clicks);
+
+// One full smoke run in a fresh DOM stub and context. Throws on any failure.
+function runSmoke(data) {
+  const els = {};
+  const lastLists = [];
+  function el(id) {
+    if (!els[id]) els[id] = { id, innerHTML: '', textContent: '', value: '', href: '', offsetTop: 0, style: {}, dataset: {},
+      setAttribute() {}, getAttribute() { return null; }, focus() {}, setSelectionRange() {}, querySelectorAll: qsa };
+    return els[id];
+  }
+  // Minimal querySelectorAll: builds stub elements (with dataset) from the rendered HTML,
+  // so handlers the page assigns can be clicked afterwards.
+  function qsa(sel) {
+    let src, attrRe;
+    if (sel === '#tabs button') { src = el('tabs').innerHTML; attrRe = /data-tab="([^"]*)"/g; }
+    else if (sel.includes('[data-g]')) { src = el('main').innerHTML; attrRe = /data-g="([^"]*)"/g; }
+    else if (sel.includes('[data-v]')) { src = el('main').innerHTML; attrRe = /<button[^>]*data-v="([^"]*)"/g; }
+    else if (sel === '.chip') { src = el('main').innerHTML; attrRe = /class="chip[^"]*" data-k="([^"]*)" data-v="([^"]*)"/g; }
+    else return [];
+    const out = [...src.matchAll(attrRe)].map(m => {
+      const unesc = s => s.replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+      const ds = sel === '#tabs button' ? { tab: m[1] } : sel.includes('[data-g]') ? { g: unesc(m[1]) }
+               : sel === '.chip' ? { k: m[1], v: unesc(m[2]) } : { v: unesc(m[1]) };
+      return { dataset: ds, onclick: null };
+    });
+    lastLists.push(out);
+    return out;
+  }
+  const document = { getElementById: el, querySelectorAll: qsa, addEventListener() {}, body: { appendChild() {} },
+    documentElement: { setAttribute() {}, getAttribute() { return null; } } };
+  const ctx = { document, console, Date, Math, JSON, Set, Map, Object, Array, String, Number, RegExp, Error,
+    localStorage: { getItem: () => null, setItem() {} }, matchMedia: () => ({ matches: false }),
+    window: { scrollTo() {}, scrollY: 0 } };
+  ctx.__lastLists = lastLists;
+  ctx.__el = el;
+  vm.createContext(ctx);
+  const src = script.slice(0, DATA_AT) + 'const DATA = ' + JSON.stringify(scrub(data)) + ';' + script.slice(DATA_END);
+  vm.runInContext(src + harness, ctx, { filename: 'page.js' });
+  const res = ctx.__run();
+  if (!el('stats').innerHTML.includes('stat')) throw new Error('header stats did not render');
+  if (res.clicks < 30) throw new Error('too few controls exercised: ' + res.clicks);
+  return res;
+}
+
+// The kind of failure, without the tab/variant label or the page snippet: '"undefined"/NaN', 'empty render',
+// "Cannot read properties of null (reading 'toFixed')", ...
+const kind = e => String((e && e.message) || e).split(/ in |: /)[0].slice(0, 100);
+const LISTS = ['items', 'brand_sales'];
+
+function without(removed) {
+  const gone = new Set(removed.map(([l, i]) => l + ':' + i));
+  const d = Object.assign({}, DATA);
+  for (const l of LISTS) d[l] = (DATA[l] || []).filter((_, i) => !gone.has(l + ':' + i));
+  return d;
+}
+
+// Bisection: with `bad` removed the page still fails with `target`; find the first deal (in page order) whose removal,
+// together with everything before it, makes that failure go away. Repeat until the page passes or MAX_BAD is reached.
+function findBad(firstErr) {
+  const t0 = Date.now();
+  const errOf = removed => { try { runSmoke(without(removed)); return null; } catch (e) { return e; } };
+  const cands = [];
+  for (const l of LISTS) (DATA[l] || []).forEach((_, i) => cands.push([l, i]));
+  const bad = [];
+  const errors = [];
+  let err = firstErr;
+  while (err) {
+    if (bad.length >= MAX_BAD || Date.now() - t0 > FIND_BUDGET_MS) return null;
+    const target = kind(err);
+    const taken = new Set(bad.map(([l, i]) => l + ':' + i));
+    const rest = cands.filter(([l, i]) => !taken.has(l + ':' + i));
+    const fails = k => { const e = errOf(bad.concat(rest.slice(0, k))); return !!e && kind(e) === target; };
+    if (fails(rest.length)) return null;  // not caused by any deal: a bug in the page code
+    let lo = 0, hi = rest.length;         // fails(lo) is true, fails(hi) is false
+    while (hi - lo > 1) {
+      if (Date.now() - t0 > FIND_BUDGET_MS) return null;
+      const mid = (lo + hi) >> 1;
+      if (fails(mid)) lo = mid; else hi = mid;
+    }
+    bad.push(rest[hi - 1]);
+    errors.push(String(err.message || err).slice(0, 300));
+    err = errOf(bad);
+  }
+  return bad.map(([l, i], n) => {
+    const x = DATA[l][i] || {};
+    return { list: l, index: i, title: x.title || x.store || '', link: x.link || x.url || '', store: x.store || '',
+             error: errors[n] };
+  });
+}
+
+let res;
+try {
+  res = runSmoke(DATA);
+} catch (e) {
+  if (!findBadOut) throw e;
+  console.error('smoke FAILED:', e.message);
+  const bad = findBad(e);
+  if (!bad) {
+    console.error(`no set of up to ${MAX_BAD} deals explains the failure: a bug in the page code. Build stops.`);
+    process.exit(1);
+  }
+  fs.writeFileSync(findBadOut, JSON.stringify(bad, null, 1));
+  console.error(`the page passes without ${bad.length} deal(s), listed in ${findBadOut}:`);
+  for (const b of bad) console.error(`  ${b.list}[${b.index}] ${b.title.slice(0, 90)} | ${b.link.slice(0, 90)}`);
+  process.exit(3);
+}
 console.log('smoke OK:', JSON.stringify(res));
