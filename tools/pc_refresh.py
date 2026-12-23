@@ -8,7 +8,8 @@ started for 4+ hours after Deal Scout's cron was made hourly. This script is run
 "DealScout-Refresh" every 30 minutes and at logon (only while the owner is logged in; no window: pyw.exe). For each
 site it starts the build workflow only when the live data is that site's max age old or older, no run of it is
 already queued or running, and none failed in the last RETRY_GAP_MIN (on Dec 22 it started 8 builds that all failed
-the same way). It does nothing after END_DATE.
+the same way). Each site has its own end ("end"): Deal Scout none since 2026-12-23 (owner: "keep it going after"),
+Card Scout 2027-01-17; past a site's end it is left alone, and once every site has ended the script does nothing.
 
 Since 2026-12-22 Deal Scout's own keeper.yml starts a scrape every hour around the clock, so for Deal Scout this is the
 third layer (keeper, then GitHub's cron, then the PC): it steps in only when the data is 2 hours old.
@@ -37,11 +38,12 @@ from pathlib import Path
 # max_age: Deal Scout is scraped hourly by keeper.yml, so the PC steps in at 2 h; Card Scout just under its cadence.
 SITES = [
     {"name": "Deal Scout", "repo": "pjmerica/deal-scout", "workflow": "scout.yml",
-     "data": "https://pjmerica.github.io/deal-scout/deals.json", "max_age": 120},
+     "data": "https://pjmerica.github.io/deal-scout/deals.json", "max_age": 120, "end": None},
     {"name": "Card Scout", "repo": "pjmerica/card-scout", "workflow": "cards.yml",
-     "data": "https://pjmerica.github.io/card-scout/cards.json", "max_age": 230},
+     "data": "https://pjmerica.github.io/card-scout/cards.json", "max_age": 230, "end": date(2027, 1, 17)},
 ]
-END_DATE = date(2027, 1, 17)   # both sites' planned end (HANDOFF §1); their workflows' guards have the same date
+# "end": the site's last day (its workflow's guard has the same END_DATE); None = no end. Deal Scout's was removed
+# 2026-12-23 (owner: "keep it going after"); Card Scout keeps its 2027-01-17 end (HANDOFF §1) unless the owner says.
 RETRY_GAP_MIN = 50             # after a failed build, wait this long before starting another (same as keeper.py)
 LOG = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "DealScout" / "pc_refresh.log"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pyw has no console; don't flash one for gh
@@ -126,10 +128,11 @@ def main() -> int:
     ap.add_argument("--max-age", type=float, default=None, help="override every site's max age (minutes)")
     ap.add_argument("--site", default="", help="only this site (name as in SITES)")
     a = ap.parse_args()
-    if date.today() > END_DATE:
-        log(f"past the planned end ({END_DATE}): nothing to do; remove the DealScout-Refresh task")
+    live = [s for s in SITES if not s["end"] or date.today() <= s["end"]]
+    if not live:
+        log("every site is past its end date: nothing to do; remove the DealScout-Refresh task")
         return 0
-    codes = [refresh(s, a.dry_run, a.max_age) for s in SITES if not a.site or s["name"].lower() == a.site.lower()]
+    codes = [refresh(s, a.dry_run, a.max_age) for s in live if not a.site or s["name"].lower() == a.site.lower()]
     return max(codes, default=0)
 
 

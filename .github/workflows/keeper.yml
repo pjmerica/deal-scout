@@ -32,7 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PARENT: ${{ inputs.parent }}
-          END_DATE: "2027-01-17"     # the site's planned end (HANDOFF §1): no scrapes, no successor after it
+          END_DATE: "none"           # no end (owner 2026-12-23, "keep it going after"); a YYYY-MM-DD stops it after that day
           TARGET_AGE_MIN: "55"       # scrape when the live data is this old: about hourly
           RETRY_GAP_MIN: "50"        # after a failed build, wait this long before trying again
           CHECK_EVERY_S: "300"

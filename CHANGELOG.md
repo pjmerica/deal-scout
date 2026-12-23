@@ -9,6 +9,112 @@ Live site: https://pjmerica.github.io/deal-scout/ · Repo: pjmerica/deal-scout
 
 ---
 
+## 2026-12-23
+
+### No end date; Nintendo Switch and PS5 covered as closely as possible
+Owner: "yeah keep it going after. I want to be as dialed in as possible on nintendo switch deals and ps5."
+
+**No end date (HANDOFF §1).** Deal Scout was set to stop on 2027-01-17. It now keeps running.
+- `END_DATE` is `"none"` in `scout.yml`'s guard and in `keeper.yml`. `tools/keeper.py` reads `"none"` as no end; a
+  date (YYYY-MM-DD) in either place still stops scheduled runs after that day. `scout.yml`'s guard then saves the
+  final snapshot once, as before.
+- `tools/pc_refresh.py`: each site now has its own end. Deal Scout has none. Card Scout keeps 2027-01-17, because the
+  owner hasn't said otherwise for it. After that date the PC task refreshes Deal Scout only.
+- The Windows task `DealScout-Refresh` had both triggers ending 2027-01-18 and a 52-day repeat. It now has no end
+  date and repeats every 30 minutes indefinitely; its description says so.
+- GitHub turns off a public repo's scheduled workflows after 60 days without commits. The keeper chain runs on
+  `workflow_dispatch`, which that rule doesn't touch, but the backstop crons would be lost. Each keeper now turns back
+  on any workflow GitHub switched off that way (`keeper.reenable_inactive`; never one switched off by hand).
+- The page's seasonal logic already covers every month (header label, Shopify collection ranking). Only comments
+  that said "until 2027-01-17" changed.
+- The `archive` branch grows about 50 KB per hourly run (~1.2 MB a day before git compression): fine for years.
+
+**Nintendo Switch (all of it, not only Switch 2).** The Watching item "Nintendo Switch 2" is now "Nintendo Switch".
+Old `#watch/nintendo-switch-2` links still open it.
+- **What it covers:**
+  - Switch 1 / OLED / Lite and Switch 2;
+  - Joy-Cons, amiibo, eShop cards and Switch Online;
+  - any title saying "Nintendo", "for Switch", "(Switch)" or "Switch 1/2";
+  - Nintendo's own series even when the title doesn't say Switch: Zelda, Mario Kart, Super Mario, Donkey Kong, Animal
+    Crossing, Splatoon, Smash Bros., Xenoblade, Fire Emblem, Pikmin, Metroid, Kirby (as a game: not the vacuum
+    brand), Switch Sports, new Pokémon games.
+- **What it leaves out:**
+  - light, network and Ethernet switches, and "Switch 2-Pack";
+  - Nintendo clothes (a Nintendo T-shirt is clothing, not a console deal: `WATCH_NOT_GARMENTS`);
+  - merchandise that names no console or game: LEGO sets, figures, plush, cards, the movie, lunch boxes
+    (`GAMING_MERCH`, `GAMING_PLATFORM`). "LEGO Marvel Super Heroes for Nintendo Switch" is a game and stays.
+- **Filters:**
+  - Switch 2 consoles;
+  - Switch / OLED / Lite consoles;
+  - Accessories & amiibo;
+  - eShop, Online & gift cards;
+  - Game sales (new);
+  - Games & other.
+
+  A carrying case, grip kit or "Deluxe System Case" is an accessory, not a console. A console bundle may name its
+  case.
+
+**PS5 (new Watching item).** Covers:
+- consoles and bundles;
+- games;
+- DualSense and other accessories;
+- PlayStation Portal and PS VR2;
+- PS Plus, PSN and PlayStation Store cards;
+- PlayStation sales.
+
+"PlayStation 4" / "PS4" alone and a PlayStation hoodie don't count. Filters:
+- **Consoles & bundles.** "PlayStation 5 Digital 825gb + DualSense Controller" and a "Slim Digital Console with ...
+  Accessories Kit" are consoles. A wall mount, a cooling stand, an SSD heatsink and a game's "PS5 Digital Editions" or
+  "(PlayStation 5 Digital) @ PlayStation Store" are not.
+- **Controllers & accessories.** Includes racing wheels, fight sticks and Pulse headsets and speakers.
+- **PS Plus & gift cards.**
+- **Game sales.** Includes the PSN sale megathreads, PS Store and Days of Play sales.
+- **Games & other.**
+
+**Store-wide game sales count for both** (`GAME_SALE`). Examples: Best Buy's 12 Days of Gaming, "Video Game Deals at
+Amazon", GameStop's 12 Days of Deals, Woot's gaming sale, "Thousands of PS5 and Switch 2 games on sale".
+- They are filed under each console's **Game sales**.
+- A maker's own sale counts only for its console: Sony's Days of Play is not a Switch deal, and Nintendo's "Play the
+  Hits" sale is not a PS5 one.
+- Xbox-, PC- and Steam-only sales don't count, and neither do board games or gaming chairs and monitors.
+
+**More sources.**
+- **Feeds:**
+  - DealNews Video Games;
+  - 9to5Toys' Nintendo, Games and PlayStation guides;
+  - Nintendo Life and Push Square (as articles).
+
+  Checked 2026-12-22: DealNews 13 of 20 posts are gaming, the 9to5Toys guides 42/50, 32/50 and 27/29. Deku Deals, the
+  9to5Toys ps5 / switch guide paths, CheapAssGamer's RSS and DealNews c197 (tools, not games) don't work.
+- **17 more Slickdeals searches:** switch oled, switch lite, eshop, amiibo, nintendo switch online, switch 2 bundle,
+  playstation 5, ps5 pro, ps5 slim, ps5 console, dualsense, ps plus, playstation plus, playstation portal, psn,
+  playstation store, psvr2. In each, 14-25 of the 25 newest posts were gaming deals.
+
+**News isn't a deal.** 9to5Toys, Nintendo Life and Push Square mix news with deals (`NEWS_MIXED_SOURCES`). For these
+two watches, a post from them counts only when its title reads as a deal (`DEAL_SIGNAL`): a price, a % off, a sale,
+deals, a discount, an all-time low, a pre-order, in stock, a promotion.
+- Not "price" alone ("price increases"), "sales" ("sales top 17 million"), "drops" ("drops new trailer"), a bare
+  "off" ("kicks off") or a bare "free" ("Free Expansion Teased", "Free PS5 Open World ... Microtransactions").
+- Of today's 50 9to5Toys Nintendo-guide posts, the Directs, trailers and LEGO teasers drop out; "Mario Bros. Wonder
+  and Animal Crossing Switch 2 editions hit Amazon all-time lows" stays.
+- A deal post in the Nintendo / PlayStation guides, Nintendo Life or Push Square is watched even when its title names
+  no console ("Kirby and the World Beyond pre-order discount now live"), unless it is merchandise or names Xbox / PC
+  (`WATCH_GUIDE_SOURCES`).
+
+**Checked:**
+- A full local run on 2026-12-23 found **157 Nintendo Switch deals and 101 PS5 deals**. The live site had 62 for
+  "Nintendo Switch 2" and no PS5 item.
+  - Switch: 16 Switch 2 consoles, 3 Switch / OLED / Lite, 35 accessories & amiibo, 6 eShop / Online / gift cards,
+    12 game sales, 85 games & other.
+  - PS5: 4 consoles, 10 controllers & accessories, 4 PS Plus & gift cards, 11 game sales, 70 games & other.
+  - All 7 new feeds answered; the page smoke test passed.
+- 450 real gaming titles were classified before and after the change.
+- Every deal on the live site was re-classified: the new rules newly watch 16 deals, all real Switch/PS5 deals, and
+  drop none. A lunch box, a brain-teaser puzzle and a PS Store game filed as a console were fixed along the way.
+
+Tests: `test_switch_and_ps5_watches` (real titles from that day), plus no-end-date and inactivity checks in the
+keeper test. Docs: README (Watching, sources, refresh schedule), HANDOFF §1.
+
 ## 2026-12-22
 
 ### Hourly refreshes around the clock, and a few bad deals no longer freeze the site

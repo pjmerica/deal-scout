@@ -17,7 +17,7 @@ GitHub Actions re-scrapes every 3 hours and redeploys the site to GitHub Pages:
 |---|---|
 | 🏆 Best | Diversified top 60 (one per store and per brand, colour variants collapsed), then the best picks in each category |
 | 👕 Clothing | Every clothing and footwear deal, with category chips (Outerwear, Tops, Footwear, …) |
-| 👀 Watching | Every deal for the things you watch (`config.WATCH`: Air Force 1s, Nintendo Switch 2, Detroit teams' gear, team-gear store sales, gym deals, home gym gear, jackets & coats), wherever it ranks. Filter by item, then by team, console/game/accessory, league, gyms in NYC / with basketball courts (they overlap) / other, weights / cardio gear, or jacket type (puffers, rain shells, fleece, leather & denim, wool coats, blazers); click any 👀 badge to jump here. Each item has its own link: `#watch/air-force-1`, `#watch/nintendo-switch-2`, and so on. Gym offers show 📍 where the NYC locations and basketball courts are |
+| 👀 Watching | Every deal for the things you watch (`config.WATCH`: Air Force 1s, Nintendo Switch (all of it, with Nintendo's own games), PS5, Detroit teams' gear, team-gear store sales, gym deals, home gym gear, jackets & coats), wherever it ranks. Filter by item, then by team, console / accessory / eShop or PS Plus / game sales / games, league, gyms in NYC / with basketball courts (they overlap) / other, weights / cardio gear, or jacket type (puffers, rain shells, fleece, leather & denim, wool coats, blazers); click any 👀 badge to jump here. Each item has its own link: `#watch/air-force-1`, `#watch/nintendo-switch`, `#watch/ps5`, and so on (old `#watch/nintendo-switch-2` links still work). Gym offers show 📍 where the NYC locations and basketball courts are |
 | 🏷 Brand sales | 229 brands' and shops' own stores: live sitewide promo, number of items on sale, typical and max discount, top picks |
 | 🖤 Black Friday | Deals that mention Black Friday, Cyber Monday or doorbusters |
 | 🔥 All deals | Everything, with category chips (Tech, Home & Kitchen, Toys, …) |
@@ -32,10 +32,10 @@ Non-clothing deals are never hidden by it.
 
 | Layer | Sources |
 |---|---|
-| Deal aggregators | Slickdeals (frontpage, popular, hot deals, plus about 230 keyword searches: clothing items, ~90 apparel brands and big retailers that block scraping, "price mistake", "all time low", gift card deals, top tech and home categories, and the Watching list: Switch 2, Air Force 1, Detroit teams, gym memberships and home-gym gear), DealNews (main, clothing, men's, women's, shoes, coats, jeans, hoodies, activewear, kids' clothes and shoes, electronics, computers, home), Dappered, Hip2Save, Ben's Bargains, 9to5Toys, TechBargains, DealCatcher, camelcamelcamel top price drops |
+| Deal aggregators | Slickdeals (frontpage, popular, hot deals, plus about 255 keyword searches: clothing items, ~90 apparel brands and big retailers that block scraping, "price mistake", "all time low", gift card deals, top tech and home categories, and the Watching list: every Switch, PS5 / PlayStation, Air Force 1, Detroit teams, gym memberships and home-gym gear), DealNews (main, clothing, men's, women's, shoes, coats, jeans, hoodies, activewear, kids' clothes and shoes, electronics, computers, video games, home), Dappered, Hip2Save, Ben's Bargains, 9to5Toys (plus its Nintendo, Games and PlayStation guides), TechBargains, DealCatcher, camelcamelcamel top price drops |
 | Brand stores (direct) | **229 Shopify storefronts** (clothing brands, team-gear stores and sneaker shops: DTLR, Concepts, Undefeated, Social Status, Sneaker Politics…): menswear (Todd Snyder, Taylor Stitch, Faherty, Kith, Aimé Leon Dore…), women's (Sarah Flint, LoveShackFancy, Christy Dawn, STAUD, AGOLDE, MOTHER, Faithfull, Montce…), shoes (Allbirds, Thursday Boots, Rothy's, Thousand Fell, TOMS…), kids (Primary, Tea Collection, Little Sleepies) and outdoor (Cotopaxi, Outdoor Research, Stio, Ibex…). Real sale price vs original price, in-stock sizes, product tags (used for gender), and the live sitewide promo from the homepage banner |
 | Gym sites (direct) | **28 gyms' own pages** (`config.GYMS`, `gyms.py`): NYC gyms and studios (Equinox, PureGym/ex-Blink, New York Sports Clubs, Lucille Roberts, Planet Fitness, Crunch, Chelsea Piers, Harbor Fitness, Movement and Bouldering Project climbing, [solidcore], Pure Barre, CorePower, Barry's, SoulCycle, Rumble, Orangetheory, Tone House, ClassPass), gyms with basketball courts (Equinox Sports Club, Life Time Sky, the Y, JCC Manhattan, Manny Cantor Center, Asphalt Green, Chelsea Piers Field House, LA Fitness, 24 Hour Fitness) and Club Pilates. Keeps the Black Friday / holiday / New Year membership offer line a gym advertises, if any |
-| Editors | GQ, Esquire, Men's Health, Gear Patrol, The Strategist, Glamour, Marie Claire, Elle, Vogue, Harper's Bazaar, Who What Wear, Refinery29, PopSugar, Fashionista, Hypebeast, Highsnobiety, Good Housekeeping, CNET, ZDNet, The Verge, Tom's Guide, TechRadar, Lifehacker, RetailMeNot, Offers.com |
+| Editors | Nintendo Life and Push Square (Switch / PS5 deal posts only), GQ, Esquire, Men's Health, Gear Patrol, The Strategist, Glamour, Marie Claire, Elle, Vogue, Harper's Bazaar, Who What Wear, Refinery29, PopSugar, Fashionista, Hypebeast, Highsnobiety, Good Housekeeping, CNET, ZDNet, The Verge, Tom's Guide, TechRadar, Lifehacker, RetailMeNot, Offers.com |
 | Optional | Reddit (r/frugalmalefashion, r/frugalfemalefashion, r/sneakerdeals, …). Needs free API keys, see below |
 
 ## The Deal Quality Score
@@ -169,7 +169,9 @@ start the build workflow, `scout.yml`, so one failing layer doesn't stop the sit
    failed in the last 50 minutes. It works only while the PC is awake. Log: `%LOCALAPPDATA%\DealScout\pc_refresh.log`.
    Remove it with `Unregister-ScheduledTask -TaskName DealScout-Refresh -Confirm:$false`.
 
-All three stop after 2027-01-17, the site's planned end.
+No end date since 2026-12-23 (owner: "keep it going after"; it was 2027-01-17). Card Scout, refreshed by the same PC
+task, keeps its own 2027-01-17 end. To stop Deal Scout on a date, set `END_DATE` (YYYY-MM-DD) in `scout.yml` and
+`keeper.yml`. GitHub turns off a public repo's crons after 60 days without commits; the keeper turns them back on.
 
 **A few bad deals no longer freeze the site.** A scheduled build whose page test fails finds the deals that cause it
 (`tests/smoke.js --find-bad`, up to 10), leaves them off (`tools/quarantine.py`) and goes live. A logic test that fails

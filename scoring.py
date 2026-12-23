@@ -39,6 +39,10 @@ def _wordre(terms):
 CLOTHING_CAT_RES = {cat: _wordre(terms) for cat, terms in C.CLOTHING_TERMS.items()}
 TAG_FALLBACK_RES = [(cat, re.compile(rx, re.I)) for cat, rx in C.CLOTHING_TAG_FALLBACK]
 WATCH_RES = [(label, re.compile(rx, re.I)) for label, rx in C.WATCH]
+DEAL_SIGNAL_RE = re.compile(C.DEAL_SIGNAL, re.I)
+GAMING_MERCH_RE = re.compile(C.GAMING_MERCH, re.I)
+GAMING_PLATFORM_RE = re.compile(C.GAMING_PLATFORM, re.I)
+OTHER_PLATFORM_RE = re.compile(r"\b(?:xbox|steam|pc)\b", re.I)
 WATCH_SUB_RES = {label: [(name, re.compile(rx, re.I)) for name, rx in subs] for label, subs in C.WATCH_SUB.items()}
 # "dress" in "dress socks / shirt / shoes / pants" is not a dress (Psycho Bunny's dress socks were tagged Dresses)
 DRESS_ITEM_RE = re.compile(r"\bdress(?=\s+(?:shirts?|shoes?|socks?|pants?|boots?|slacks|sneakers?)\b)", re.I)
@@ -179,7 +183,19 @@ def classify(it: Item) -> None:
         tags = fallback_tags(product, it.store if brand_store else "")
     it.clothing_tags = tags if it.is_clothing else []  # a dumbbell "cap" is not an Accessory
     it.watch = [label for label, rx in WATCH_RES if rx.search(product)
-                and (it.is_clothing or label not in C.WATCH_CLOTHING_ONLY)]
+                and (it.is_clothing or label not in C.WATCH_CLOTHING_ONLY)
+                and not (it.clothing_tags and label in C.WATCH_NOT_GARMENTS)]
+    if any(it.source.startswith(s) for s in C.NEWS_MIXED_SOURCES) and it.price is None \
+            and not DEAL_SIGNAL_RE.search(title):
+        # 9to5Toys' game guides and Nintendo Life / Push Square mix news with deals: "New James Bond game delayed on
+        # Switch 2" is not a deal. A post in these feeds is watched only when its title names a price, % or sale.
+        it.watch = [w for w in it.watch if w not in C.WATCH_NOT_GARMENTS]
+    if GAMING_MERCH_RE.search(product) and not GAMING_PLATFORM_RE.search(product):
+        it.watch = [w for w in it.watch if w not in C.WATCH_NOT_GARMENTS]  # "LEGO Astro Bot ... from PlayStation"
+    guide = next((label for prefix, label in C.WATCH_GUIDE_SOURCES.items() if it.source.startswith(prefix)), None)
+    if guide and guide not in it.watch and not it.clothing_tags and DEAL_SIGNAL_RE.search(title) \
+            and not GAMING_MERCH_RE.search(title) and not OTHER_PLATFORM_RE.search(title):
+        it.watch.append(guide)  # a deal post in a Nintendo / PlayStation guide, even if the title names no console
     if brand_store:
         # "Team gear sales" means a store-wide sale: a '47-made crew sold at Detroit City FC is not one
         it.watch = [w for w in it.watch if w != "Team gear sales"]

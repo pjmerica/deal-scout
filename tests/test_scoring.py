@@ -655,13 +655,13 @@ def test_first_seen_from_history():
 
 
 def test_watching_list():
-    # owner's picks (config.WATCH, 2026-11-26): Air Force 1s and Nintendo Switch 2
+    # owner's picks (config.WATCH, 2026-11-26): Air Force 1s and Nintendo Switch (Switch 2 only until 2026-12-22)
     assert mk("Nike Men's Air Force 1 '07 Shoes (White) $75 + Free Shipping").watch == ["Air Force 1"]
     assert mk("Nike AF1 Low Women's Sneakers $68").watch == ["Air Force 1"]
-    assert mk("Mario Kart World (Nintendo Switch 2) $60").watch == ["Nintendo Switch 2"]
-    assert mk("Costco Members: 256GB Nintendo Switch 2 Console + Mario Kart World Bundle $400").watch == ["Nintendo Switch 2"]
+    assert mk("Mario Kart World (Nintendo Switch 2) $60").watch == ["Nintendo Switch"]
+    assert mk("Costco Members: 256GB Nintendo Switch 2 Console + Mario Kart World Bundle $400").watch == ["Nintendo Switch"]
     for t in ["Leviton Decora Light Switch 2-Pack $9", "TP-Link 8-Port Gigabit Network Switch 2 Pack $30",
-              "Super Mario Galaxy (Nintendo Switch) $30", "Air Force One (4K Blu-ray) $10"]:
+              "Air Force One (4K Blu-ray) $10"]:
         assert mk(t).watch == [], t
     # Detroit teams and team-gear store sales (2026-11-26)
     assert mk("Nike Men's Detroit Lions Amon-Ra St. Brown Game Jersey $90").watch == ["Detroit gear"]
@@ -687,8 +687,8 @@ def test_watching_list():
     assert store_item("DETROIT TIGERS '47 HITCH", "47 Brand").watch_tags == ["Tigers"]
     assert store_item("DCFC Patch Hat- Black", "Detroit City FC").watch_tags == ["Detroit City FC"]
     assert store_item("Ink Detroit Retro Cloverleaf T-Shirt", "Ink Detroit").watch_tags == ["Other Detroit"]
-    assert mk("Costco Members: 256GB Nintendo Switch 2 Console + Mario Kart World Bundle $400").watch_tags == ["Consoles & bundles"]
-    assert mk("$92.99: Samsung P9 Express microSDXC 512GB for Nintendo Switch 2 at Amazon").watch_tags == ["Accessories"]
+    assert mk("Costco Members: 256GB Nintendo Switch 2 Console + Mario Kart World Bundle $400").watch_tags == ["Switch 2 consoles"]
+    assert mk("$92.99: Samsung P9 Express microSDXC 512GB for Nintendo Switch 2 at Amazon").watch_tags == ["Accessories & amiibo"]
     assert mk("Donkey Kong Bananza (Nintendo Switch 2 Digital) - $30 @ Walmart").watch_tags == ["Games & other"]
     assert mk("Fanatics MLB Black Friday Sale: Up to Extra 60% off").watch_tags == ["MLB"]
     assert promo.watch_tags == ["Store-wide"]
@@ -699,7 +699,7 @@ def test_watching_list():
         it.score, it.watch = score, list(watch)
         return it
     deals = [item(n, "Slickdeals: tv", "Amazon", 100 - n * 0.01) for n in range(500)]
-    low = item(0, "Slickdeals: switch 2", "Walmart", 3, ["Nintendo Switch 2"])
+    low = item(0, "Slickdeals: switch 2", "Walmart", 3, ["Nintendo Switch"])
     page = scoring.pick_for_page(deals + [low], max_deals=100, feed_slots=60, per_store=4)
     assert low in page and len(page) == 100
 
@@ -970,7 +970,7 @@ def test_gym_deals_watch_and_filters():
         assert not {"Gym deals", "Home gym gear"} & set(mk(t).watch), t
     assert mk("Costway Core Fitness Abdominal Trainer Crunch Exercise Bench $52").watch == ["Home gym gear"]  # not Crunch
     # other watched things keep one sub-filter each (first match)
-    assert mk("Nintendo Switch 2 Console Bundle with Carrying Case $449").watch_tags == ["Consoles & bundles"]
+    assert mk("Nintendo Switch 2 Console Bundle with Carrying Case $449").watch_tags == ["Switch 2 consoles"]
 
 
 def test_broad_watch_cannot_crowd_out_others():
@@ -1054,7 +1054,7 @@ def test_sneaker_models_are_footwear():
 
 
 def test_january_collections_beat_black_friday_leftovers():
-    # the site runs to 2027-01-17: in January a leftover "black-friday" collection must lose to the winter sales
+    # in January a leftover "black-friday" collection must lose to the winter sales
     assert shopify._handle_score("winter-sale", 2027, 1) > shopify._handle_score("black-friday", 2027, 1)
     assert shopify._handle_score("boxing-day-sale", 2027, 1) > shopify._handle_score("bfcm-sale", 2027, 1)
     assert shopify._handle_score("black-friday", 2026, 11) > shopify._handle_score("winter-sale", 2026, 11)
@@ -1149,9 +1149,9 @@ def test_more_classification_fixes():
     assert mk("Peloton Cross Training Tread Treadmill w/ 24\" HD Swivel Touchscreen $2560").watch == ["Home gym gear"]
     # Switch 2 sub-filters: accessory kits aren't console bundles; the bare console is a console
     assert mk("[Prime] $12.91* | ivoler 21-in-1 Accessories Bundle Kit for Nintendo Switch 2 w/ Carrying Case").watch_tags \
-        == ["Accessories"]
-    assert mk("Nintendo Switch 2 - Black ($391.99 + S/H)").watch_tags == ["Consoles & bundles"]
-    assert mk("Nintendo Switch 2 + Mario Kart World Bundle $499.99 @Best Buy").watch_tags == ["Consoles & bundles"]
+        == ["Accessories & amiibo"]
+    assert mk("Nintendo Switch 2 - Black ($391.99 + S/H)").watch_tags == ["Switch 2 consoles"]
+    assert mk("Nintendo Switch 2 + Mario Kart World Bundle $499.99 @Best Buy").watch_tags == ["Switch 2 consoles"]
     # "buy N, get M free" as a discount: 10 of 20 classes free is 50% off
     assert mk("Pure Barre: Black Friday Special Buy 10 Classes, Get 10 Free").pct_off == 50
     assert mk("Old Navy Socks: Buy 2, Get 1 Free").pct_off == 33
@@ -1217,6 +1217,87 @@ def test_keeper_decides_when_to_scrape_and_when_to_give_way():
     assert K.older_keeper(200, None, [just_started], now) is None                   # a backstop run that will stop
     assert K.older_keeper(50, None, [older], now) is None                           # the older one keeps going
     assert K.older_keeper(200, None, [dict(older, status="completed")], now) is None
+    # no end date since 2026-12-23; GitHub's inactivity switch-off is undone, the owner's own switch-off is not
+    assert K.END_DATE is None
+    flows = [{"path": ".github/workflows/scout.yml", "state": "disabled_inactivity"},
+             {"path": ".github/workflows/keeper.yml", "state": "disabled_manually"},
+             {"path": ".github/workflows/probe.yml", "state": "active"}]
+    assert K.reenable_inactive("o/r", flows, dry_run=True) == ["scout.yml"]
+
+
+def test_switch_and_ps5_watches():
+    # owner 2026-12-22: "as dialed in as possible on nintendo switch deals and ps5". Real titles from that day.
+    def sub(t, label, **kw):
+        it = mk(t, **kw)
+        assert label in it.watch, (t, it.watch)
+        return it.watch_tags
+    # Switch: every Switch, not only Switch 2; Nintendo's own games even when the title doesn't say Switch
+    assert sub("Nintendo Switch OLED w/ White Joy-Cons (Refurbished) $189 + Free Shipping", "Nintendo Switch") \
+        == ["Switch / OLED / Lite consoles"]
+    assert sub("Costco Members via Nintendo: Nintendo Switch 2 Console System $399.97", "Nintendo Switch") \
+        == ["Switch 2 consoles"]
+    assert sub("RDS Industries Nintendo Switch Deluxe System Case for $19 + free shipping w/ Prime", "Nintendo Switch") \
+        == ["Accessories & amiibo"]
+    assert sub("GuliKit TMR Switch Joysticks Replacement for LCD/OLED Joy-Con & Switch Lite $13", "Nintendo Switch") \
+        == ["Accessories & amiibo"]
+    assert sub("8Bitdo Lite 2 Bluetooth Gamepad for Switch, Android and Raspberry Pi (Pink) $17", "Nintendo Switch") \
+        == ["Accessories & amiibo"]
+    assert sub("Nintendo eShop $200 Gift Card (Digital Delivery) $173.50", "Nintendo Switch") \
+        == ["eShop, Online & gift cards"]
+    assert sub("Nintendo Play the Hits Sale: Up to 90% off", "Nintendo Switch") == ["Game sales"]
+    assert sub("Mario Kart World $49.99 at Target", "Nintendo Switch") == ["Games & other"]
+    assert sub("Switch 1/2 Digital Games: Cyberpunk 2077: Ult. Ed. $28, Hollow Knight: Silksong $15", "Nintendo Switch") \
+        == ["Games & other"]
+    # PS5: console vs bundle vs accessory
+    assert sub("PlayStation 5 Digital 825gb + Camo DualSense Controller - $673.88", "PS5") == ["Consoles & bundles"]
+    assert sub("Sony PlayStation 5 Slim Digital Console with GTA6 & Accessories Kit $1299.99", "PS5") \
+        == ["Consoles & bundles"]
+    assert sub("Sony PS5 Slim Digital Edition Fortnite Flowering Chaos Bundle 825GB SSD + F/S $445.9", "PS5") \
+        == ["Consoles & bundles"]
+    for t in ["Monoprice Wall Mount for Full-Size PS5 Digital, Disc and Pro Editions $29.99",
+              "Sabrent M.2 NVMe PS5 Heatsink (SB-PSHS) $9.99",
+              "Logitech G29 Gaming Wheel & Driving Force Shifter Bundle for PlayStation or Xbox for $249"]:
+        assert sub(t, "PS5") == ["Controllers & accessories"], t
+    assert sub("Starship Troopers: Extermination PS5 Digital Editions $13.99+", "PS5") == ["Games & other"]
+    assert sub("Clair Obscur: Expedition 33 (PlayStation 5 Digital) - $34.99 @ PlayStation Store", "PS5") \
+        == ["Games & other"]
+    assert sub("$100 PlayStation Store eGift Card (Digital Delivery) $86.99", "PS5") == ["PS Plus & gift cards"]
+    assert sub("PSN Holiday Sale Sale Megathread: Dying Light 2 Stay Human $6; Assassin's Creed Valhalla $9", "PS5") \
+        == ["Game sales"]
+    # store-wide game sales go under both, a maker's own sale only under its console, Xbox / PC / board games neither
+    both = mk("Best Buy 12 Days of Gaming – Day 11 deals: 50% off MARVEL Tōkon, MGS Master Vol 2, NBA 2K27 $25")
+    assert both.watch == ["Nintendo Switch", "PS5"] and both.watch_tags == ["Game sales"]
+    assert mk("PlayStation Days of Play 2026 sale starts today: Hundreds of PS5 games").watch == ["PS5"]
+    assert mk("Official Nintendo Switch 2 eShop holiday sale now live from $10 (Up to 90% off)").watch \
+        == ["Nintendo Switch"]
+    for t in ["Microsoft Xbox Game Pass Essential 6-Month Membership for $33", "Steam Winter Game Sale: up to 90% off",
+              "Board Game Deals at Amazon: up to 50% off", "Leviton Decora Light Switch 2-Pack $9",
+              "TP-Link 5-Port Gigabit Ethernet Switch for the Home $15",
+              "Nintendo Animal Crossing Kids Insulated Lunch Box $2.05",
+              "BePuzzled Legend of Zelda Triforce Hanayama Cast Brain Teaser (Level 5) $12.88",
+              "New LEGO Astro Bot now available on its own for $25 direct from PlayStation",
+              "Kirby Avalir 3 Vacuum Cleaner $1,499", "Super Mario Bros. Movie (4K UHD Blu-ray) $15"]:
+        it = mk(t)
+        assert not {"Nintendo Switch", "PS5"} & set(it.watch), (t, it.watch)
+    # the clothes: a PlayStation hoodie is clothing, not a PS5 deal
+    for t in ["PlayStation Logo Pullover Hoodie (Black) $25", "Nintendo Boy's Kepp IT Classic T-Shirt, Small $6.37"]:
+        it = mk(t)
+        assert it.is_clothing and not {"Nintendo Switch", "PS5"} & set(it.watch), (t, it.watch)
+    # news feeds: a post is watched only if it reads as a deal; a deal post in a Nintendo / PlayStation guide is
+    # watched even when the title names no console
+    for t, src in [("New James Bond game delayed on Switch 2, but here’s your first look", "9to5Toys Games"),
+                   ("Sony just announced sweeping price increases to PlayStation Plus subscriptions",
+                    "9to5Toys PlayStation"),
+                   ("Hollow Knight: Silksong - Steelslayer Announced, New Free DLC Coming 2027", "Push Square"),
+                   ("Nintendo Switch Sports Resort Update Out Now For Switch 2 (Version 1.1.1)", "Nintendo Life")]:
+        assert not {"Nintendo Switch", "PS5"} & set(mk(t, source=src).watch), t
+    assert sub("Kirby and the World Beyond pre-order discount now live, more hangover Black Friday deals",
+               "Nintendo Switch", source="9to5Toys Nintendo") == ["Games & other"]
+    assert sub("Mario Bros. Wonder and Animal Crossing Switch 2 editions hit Amazon all-time lows, more",
+               "Nintendo Switch", source="9to5Toys Nintendo") == ["Games & other"]
+    assert sub("Feature: 50+ PS5 Games to Buy in PS Store's Massive January Sale", "PS5", source="Push Square") \
+        == ["Game sales"]
+    assert "Nintendo Switch" not in mk("Xbox Series X Holiday Bundle $449 (save $50)", source="9to5Toys Nintendo").watch
 
 
 if __name__ == "__main__":

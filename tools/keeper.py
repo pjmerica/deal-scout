@@ -12,7 +12,11 @@ and the owner's PC (tools/pc_refresh.py) only helps while it is awake. keeper.ym
     stops. keeper.yml's own hourly cron is only a backstop that restarts a broken chain.
   - Two keepers never run side by side for long: a keeper gives way to an older one that has been running for a few
     minutes (its parent, which is just handing over, excepted).
-  - After END_DATE it does nothing and starts no successor (the site's planned end, HANDOFF §1).
+  - No end date since 2026-12-23 (owner: "keep it going after"; it was 2027-01-17). Setting END_DATE (YYYY-MM-DD) in
+    keeper.yml stops it after that day without a successor; "none" = keep going.
+  - GitHub turns off a public repo's scheduled workflows after 60 days without commits. The chain itself is started
+    by workflow_dispatch and keeps going, but the backstop crons would be lost, so each keeper re-enables a workflow
+    GitHub turned off that way (never one the owner turned off).
 
 Free: public repositories don't pay for GitHub Actions minutes on standard runners. The chain holds 1 of the
 account's 20 concurrent job slots (the election recording chains that needed them ended Dec 15).
@@ -32,7 +36,8 @@ import urllib.request
 from datetime import date, datetime, timezone
 
 DATA_URL = "https://pjmerica.github.io/deal-scout/deals.json"
-END_DATE = date.fromisoformat(os.environ.get("END_DATE", "2027-01-17"))
+_END = os.environ.get("END_DATE", "none").strip().lower()
+END_DATE = None if _END in ("", "none") else date.fromisoformat(_END)
 TARGET_AGE_MIN = float(os.environ.get("TARGET_AGE_MIN", "55"))
 RETRY_GAP_MIN = float(os.environ.get("RETRY_GAP_MIN", "50"))
 CHECK_EVERY_S = int(os.environ.get("CHECK_EVERY_S", "300"))
@@ -110,6 +115,17 @@ def gh_json(*args: str) -> list[dict]:
     return json.loads(r.stdout or "[]")
 
 
+def reenable_inactive(repo: str, workflows: list[dict], dry_run: bool = False) -> list[str]:
+    """Turn back on the workflows GitHub turned off for inactivity; one the owner turned off stays off."""
+    done = []
+    for w in workflows:
+        if w.get("state") == "disabled_inactivity":
+            name = os.path.basename(w.get("path", "")) or w.get("name", "")
+            if dry_run or gh("workflow", "enable", name, "--repo", repo).returncode == 0:
+                done.append(name)
+    return done
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true", help="one check, no loop, no hand-off")
@@ -119,11 +135,18 @@ def main() -> int:
     me = int(os.environ.get("GITHUB_RUN_ID") or 0)
     parent = int(os.environ["PARENT"]) if os.environ.get("PARENT", "").isdigit() else None
     began = time.time()
+    try:
+        flows = json.loads(gh("api", f"repos/{repo}/actions/workflows", "--jq", ".workflows").stdout or "[]")
+        back = reenable_inactive(repo, flows, a.dry_run)
+        if back:
+            log(f"re-enabled after GitHub's 60-day inactivity switch-off: {', '.join(back)}", summary=True)
+    except Exception as ex:  # noqa: BLE001
+        log(f"could not check the workflows' state: {ex}")
     log(f"keeper run {me} (parent {parent}); scrape when data is {TARGET_AGE_MIN:.0f}+ min old; "
         f"hand off after {RUN_FOR_MIN:.0f} min", summary=True)
     while True:
         now = datetime.now(timezone.utc)
-        if now.date() > END_DATE:
+        if END_DATE and now.date() > END_DATE:
             log(f"past the planned end ({END_DATE}): stopping, no successor", summary=True)
             return 0
         try:

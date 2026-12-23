@@ -220,8 +220,8 @@ function seenInfo(i){
   const t=utcMs(i.first_seen); return isNaN(t)?'':`Seen since ${fmtDay(t)}`;
 }
 const money=v=>v==null?'':'$'+(v>=100?Math.round(v).toLocaleString():(+v).toFixed(2).replace(/\.00$/,''));
-// Header label. The site runs into January (until 2027-01-17): counting to next November there said "Black Friday in
-// 310 days", and Cyber Monday itself fell outside the weekend window (2026-11-27).
+// Header label. The site runs year-round (no end date since 2026-12-23): counting to next November in January said
+// "Black Friday in 310 days", and Cyber Monday itself fell outside the weekend window (2026-11-27).
 function seasonLabel(now){
   const y=now.getFullYear(), m=now.getMonth();
   if(m===0) return 'New Year and winter clearance sales';
@@ -415,7 +415,9 @@ const watchSlug=l=>l.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'
 function watchFromHash(){
   const h=(typeof location!=='undefined'&&location.hash)||'';
   const m=h.match(/^#watch\/([a-z0-9-]+)/);
-  return (m&&WATCH_LABELS.find(l=>watchSlug(l)===m[1]))||null;
+  // old links still work: "Nintendo Switch 2" became "Nintendo Switch" (all of it) on 2026-12-22
+  const slug=m&&({'nintendo-switch-2':'nintendo-switch'}[m[1]]||m[1]);
+  return (slug&&WATCH_LABELS.find(l=>watchSlug(l)===slug))||null;
 }
 if(typeof window!=='undefined'&&window.addEventListener) window.addEventListener('hashchange',()=>{const w=watchFromHash(); if(w) openWatch(w);});
 function openWatch(label){

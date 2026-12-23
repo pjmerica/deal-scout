@@ -9,11 +9,46 @@ Edit this file to add/remove feeds, brands, or tune the clothing bias.
 # something else, add (label, regex) here and a matching Slickdeals search below. Not alerts: the owner declined
 # watch-list alerts on 2026-11-18.
 # ---------------------------------------------------------------------------
+# Store-wide video game sales count for both console watches ("Best Buy 12 Days of Gaming", "Video Game Deals at
+# Amazon"), but not Xbox / PC / Steam-only ones, board games, or gaming chairs, monitors and other PC gear. A sale
+# that names only the other console's maker is not one: Sony's Days of Play is not a Switch deal (SWITCH_SALE,
+# PS5_SALE). "LEGO Batman" in a sale's list is a game.
+GAME_SALE = (r"^(?!(?!.*\b(?:ps\s?5|playstation|switch|nintendo)\b).*\b(?:xbox|pc|steam)\b)"
+             r"(?!.*\b(?:board|tabletop|card games?|puzzles?|gaming (?:chairs?|monitors?|laptops?|pcs?|desks?|"
+             r"headsets?|mice|mouse|keyboards?|routers?|tables?))\b)"
+             r".*(?:\b(?:video ?)?games?\s+(?:deals?|sales?|doorbusters?)\b|\bgames?\s+(?:on sale|discounted)\b|"
+             r"\bgaming\s+(?:deals?|sale)\b|\bdays of (?:gaming|game deals|play)\b|"
+             r"\bgamestop\b.*\b(?:deals?|sale|doorbusters?)\b|\bgame awards\b.*\bsale\b)")
+SWITCH_SALE = r"^(?!(?!.*\b(?:switch|nintendo|e-?shop)\b).*\b(?:ps\s?[45]|playstation|psn|sony)\b)" + GAME_SALE
+PS5_SALE = r"^(?!(?!.*\b(?:ps\s?5|playstation|psn|sony)\b).*\b(?:switch|nintendo|e-?shop)\b)" + GAME_SALE
+# Nintendo's own series are Switch games even when the title doesn't say so ("Mario Kart World $49"), but not the
+# LEGO sets, figures, cards, the movie or clothes ("Kirby" only as a game: the vacuum brand is "Kirby").
+GAMING_MERCH = (r"\b(?:lego|figures?|figurines?|plush\w*|squishmallows?|trading cards?|tcg|booster|movie|film|"
+                r"blu-?ray|dvd|4k uhd|books?|posters?|funko|puzzles?|costumes?|minifigs?|vinyl|soundtrack|statues?|"
+                r"mugs?|backpacks?|lamps?|tees?|t-shirts?|hoodies?|jerseys?|merch|dioramas?|lunch ?box(?:es)?|"
+                r"(?:water )?bottles?|tumblers?|blankets?|pillows?|bedding|pajamas|ornaments?|calendars?|"
+                r"brain teasers?)\b")
+NINTENDO_GAMES = (r"^(?!.*" + GAMING_MERCH + r"|.*\b(?:cards?|watch|pc|xbox|ps\s?[45]|playstation)\b)"
+                  r".*\b(?:zelda|mario kart|super mario|donkey kong|animal crossing|splatoon|smash bros\w*|xenoblade|"
+                  r"fire emblem|pikmin|metroid|kirby(?:'s| and| air| star| forgotten)|switch sports|"
+                  r"pok[eé]mon (?:legends|scarlet|violet|pokopia|champions))\b")
 WATCH = [
     ("Air Force 1", r"\bair\s?force\s?1s?\b|\baf-?1s?\b"),  # not "Air Force One" (the movie, in deal posts)
-    # not light/network switches or "Switch 2-Pack"
-    ("Nintendo Switch 2", r"(?<!light )(?<!wall )(?<!network )(?<!ethernet )(?<!smart )(?<!toggle )(?<!dimmer )"
-                          r"\bswitch\s?2\b(?![-\s]?(?:pack|pk|gang|port|way|count|ct|piece|pcs?)\b)"),
+    # Nintendo Switch (all of it since 2026-12-22, owner: "I want to be as dialed in as possible on nintendo switch
+    # deals and ps5"; it was Switch 2 only): Switch 2, Switch / OLED / Lite, their games, Joy-Cons, amiibo, eShop and
+    # Switch Online. Not light/network switches or a "Switch 2-Pack"; a bare "Switch" only as a platform tag "(Switch)".
+    ("Nintendo Switch", r"\bnintendo\b|"
+                        r"(?<!light )(?<!wall )(?<!network )(?<!ethernet )(?<!smart )(?<!toggle )(?<!dimmer )"
+                        r"\bswitch\s?2\b(?![-\s]?(?:pack|pk|gang|port|way|count|ct|piece|pcs?)\b)|"
+                        r"\bswitch\s?1\s*(?:/|&|and)\s*(?:switch\s?)?2\b|\bswitch\s+(?:oled|lite)\b|"
+                        r"\(\s*switch\s*(?:[/,)]|\d)|\bjoy-?cons?\b|\bamiibos?\b|\be-?shop\s+(?:gift|card|credit)\b|"
+                        r"^(?!.*\b(?:network|ethernet|router|poe|gigabit|dimmer|light switch|wall plate)\b)"
+                        r".*\bfor\s+(?:the\s+)?switch\b|" + NINTENDO_GAMES + "|" + SWITCH_SALE),
+    # PS5 (added 2026-12-22, same request): consoles, games, DualSense and other accessories, PlayStation Portal,
+    # PS VR2, PS Plus, PSN / PlayStation Store credit. "PlayStation" alone (a "PlayStation Holiday Sale") counts, but
+    # not "PlayStation 4" / "PS4" alone.
+    ("PS5", r"\bps\s?5\b|\bplaystation\s?5\b|\bdualsense\b|\bplaystation\b(?!\s?[1-4]\b)|\bps\s?(?:plus|portal|vr\s?2)\b|"
+            r"\bpsvr\s?2\b|\bpsn\b|\bpulse (?:elite|explore|3d)\b|" + PS5_SALE),
     # Detroit teams (added 2026-11-26): "Detroit Lions", or the team plus its league. Not "Lions"/"Tigers" alone:
     # LSU / Auburn / Clemson Tigers, Penn State Nittany Lions; not "Detroit" alone: Detroit Axle, Detroit Diesel.
     ("Detroit gear", r"\bdetroit\s+(?:lions|tigers|pistons|red\s?wings|city fc)\b|\bdetroit vs\.? everybody\b|"
@@ -37,9 +72,31 @@ WATCH = [
 ]
 # Watched things that only count on clothing items
 WATCH_CLOTHING_ONLY = {"Jackets & coats"}
+# Never on a garment (2026-12-22): a "PlayStation Logo Hoodie" or a Mario tee is not a PS5 or Switch deal
+WATCH_NOT_GARMENTS = {"Nintendo Switch", "PS5"}
+# Feeds that mix news with deals (9to5Toys' guides, Nintendo Life, Push Square): for the gaming watches a post from
+# them counts only if it reads as a deal, so "Nintendo Direct goes live next week" doesn't take a Watching slot
+NEWS_MIXED_SOURCES = ("9to5Toys", "Nintendo Life", "Push Square")
+# Not "price" ("price increases"), "sales" ("Switch 2 sales top 17 million"), "drops" ("drops new trailer") or a
+# bare "off" ("kicks off"): a % or $ off always carries its number.
+# Nor a bare "free" (Nintendo Life / Push Square: "Free Expansion Teased", "Free PS5 Open World ... Microtransactions").
+DEAL_SIGNAL = (r"\$\s?\d|\d\s?%|\bfree (?:games?|shipping|gifts?|with)\b|\bfor free\b|\bget \d+ free\b|\bsale\b|"
+               r"\bdeals?\b|\bdiscount|\bclearance\b|\b(?:all-time|new|lowest|record) lows?\b|\blowest price\b|"
+               r"\bprice (?:cut|drop)s?\b|\bdrops? to\b|\bsave\b|\bsavings\b|\bbogo\b|\bpre-?orders?\b|"
+               r"\bin[- ]stock\b|\brestock|\bcoupon|\bpromo(?:tions?)?\b|\bdoorbuster")
+# A Switch / PS5 match on the brand alone ("New LEGO Astro Bot ... direct from PlayStation", "Nintendo ... Diorama")
+# is merchandise when the title names no console, game or accessory: dropped. "LEGO Marvel Super Heroes for Nintendo
+# Switch" (a game) stays.
+GAMING_PLATFORM = (r"\bps\s?5\b|\bplaystation\s?5\b|\bswitch\b|\bdualsense\b|\bjoy-?cons?\b|\bamiibos?\b|\bgames?\b|"
+                   r"\bconsoles?\b|\bcontrollers?\b|\be-?shop\b|\bps\s?(?:plus|portal|vr\s?2)\b|\bpsn\b|\bdigital\b|"
+                   r"\bplaystation\s+(?:plus|store|network|portal|vr\s?2?)\b")
+# Gaming guides: a post that reads as a deal is watched even when its title names no console ("Kirby and the World
+# Beyond pre-order discount now live"). Merchandise (GAMING_MERCH: LEGO, figures, the movie) is not a console deal.
+WATCH_GUIDE_SOURCES = {"9to5Toys Nintendo": "Nintendo Switch", "Nintendo Life": "Nintendo Switch",
+                       "9to5Toys PlayStation": "PS5", "Push Square": "PS5"}
 # Broad categories: brand stores keep no extra items for them (shopify.WATCH_RES); their deals come in through the
 # stores' ordinary picks and the deal sites
-WATCH_BROAD = {"Jackets & coats"}
+WATCH_BROAD = {"Jackets & coats", "Nintendo Switch", "PS5"}
 # Gym memberships and classes, by phrase or chain name. Not "Gold's Gym" (an equipment brand at Walmart), not
 # "24 Hour Fitness Tracking" / "Lifetime Fitness Tracker" (watches).
 GYM_MEMBERSHIP = (r"\bgym (?:memberships?|pass(?:es)?|day pass(?:es)?)\b|\bfitness (?:memberships?|clubs?|studios?)\b|"
@@ -61,13 +118,55 @@ WATCH_SUB = {
     "Detroit gear": [("Lions", r"\blions\b"), ("Tigers", r"\btigers\b"), ("Pistons", r"\bpistons\b"),
                      ("Red Wings", r"\bred\s?wings\b"), ("Detroit City FC", r"\bdetroit city fc\b|\bdcfc\b"),
                      ("Other Detroit", r".")],
-    # not "21-in-1 Accessories Bundle Kit" (an accessory kit); "Nintendo Switch 2 - Black ($391.99)" is the console
-    "Nintendo Switch 2": [("Consoles & bundles", r"^(?!.*\baccessor(?:y|ies)\b)(?:.*\b(?:consoles?|bundles?|system)\b|"
-                                                 r".*\bswitch 2\s*[-–(]\s*(?:black|white|\d{3}\s?gb)\b)"),
-                          ("Accessories", r"accessor|controller|joy-?cons?|micro\s?sd|memory card|\bcases?\b|charger|\bdock\b|"
-                                          r"\bgrips?\b|screen protector|headset|\bcables?\b|\bbags?\b|carrying|storage|"
-                                          r"\bstand\b|power bank|amiibo|\bhdmi\b"),
-                          ("Games & other", r".")],
+    # Consoles first, but not an accessory kit ("21-in-1 Accessories Bundle Kit"), anything "for (Nintendo) Switch"
+    # (a case, a microSD card, a game) or a game's "Switch 2 Edition". "Nintendo Switch 2 - Black ($391.99)" and
+    # "Nintendo Switch 2 Console Bundle with Carrying Case" are consoles. Switch 1 consoles: Switch, OLED, Lite.
+    "Nintendo Switch": [
+        ("Switch 2 consoles", r"^(?!.*\b(?:accessor(?:y|ies)|kit|charg\w*)\b)(?!.*\bfor\s+(?:the\s+)?(?:nintendo\s+)?switch)"
+                              r"(?!(?!.*\bconsoles?\b).*\b(?:edition|cases?|stands?|docks?|grips?|skins?|protectors?)\b)"
+                              r"(?=.*\bswitch\s?2\b)"
+                              r"(?:.*\b(?:consoles?|bundles?|system)\b|.*\bswitch 2\s*[-–(]\s*(?:black|white|\d{3}\s?gb)\b)"),
+        ("Switch / OLED / Lite consoles", r"^(?!.*\bswitch\s?2\b)(?!.*\b(?:accessor(?:y|ies)|kit|charg\w*|online|"
+                                          r"entertainment system|joysticks?|replacement)\b)"
+                                          r"(?!.*\bfor\s+(?:the\s+)?(?:nintendo\s+)?switch)"
+                                          r"(?!(?!.*\bconsoles?\b).*\b(?:cases?|stands?|docks?|grips?|skins?|protectors?)\b)"
+                                          r"(?:.*\b(?:consoles?|system)\b|(?!.*\b(?:games?|cases?|protectors?|grips?|skins?|"
+                                          r"docks?|stands?|controllers?|carrying|covers?|bags?|screen|edition)\b)"
+                                          r".*\bswitch\s+(?:oled|lite)\b)"),
+        ("Accessories & amiibo", r"accessor|controller|joy-?cons?|micro\s?sd|memory card|\bcases?\b|charg|\bdock\b|"
+                                 r"\bgrips?\b|screen protector|headset|\bcables?\b|\bbags?\b|carrying|storage|"
+                                 r"\bstand\b|power bank|amiibo|\bhdmi\b|\bskins?\b|\bkit\b|gamepad|\bcamera\b|\bwheels?\b"),
+        ("eShop, Online & gift cards", r"gift ?card|\be-?shop\s+(?:credit|card)|\bswitch online\b|\bnso\b|"
+                                       r"\bexpansion pack\b|\bmembership\b"),
+        ("Game sales", SWITCH_SALE + r"|\b(?:nintendo|e-?shop)(?:['’]s)?(?:\s+[\w'’]+){0,4}\s+sale\b"),
+        ("Games & other", r".")],
+    # PS5: consoles only when the title is about the console: not "for PS5" (a game, a stand), a game's "PS5 Pro
+    # Enhanced", a cooling fan or a cover. A console bundle may name its extra controller or games.
+    "PS5": [
+        # Accessory words count against a console only when the title doesn't say console / bundle (or, for a
+        # controller, the console's storage: "PlayStation 5 Digital 825gb + Camo DualSense Controller"). A game's
+        # "PS5 Digital Editions" / "Digital Download" is not the Digital Edition console.
+        ("Consoles & bundles", r"^(?!.*\b(?:charg\w*|stand|skins?|covers?|faceplates?|cooling|fans?|enhanced|"
+                               r"disc drive|portal|remote|download|compatible|mounts?|holders?|heatsinks?|megathread|"
+                               r"playstation store|ps store)\b)"
+                               r"(?!(?!.*\b(?:consoles?|bundle|\d{3,4}\s?gb|\d\s?tb)\b)"
+                               r".*\b(?:controllers?|headset|case|accessor\w*|kit)\b)"
+                               r"(?!(?!.*\b(?:consoles?|bundle)\b).*\b(?:ssd|nvme|m\.2|storage|hard drive)\b)"
+                               r"(?!.*\bfor\s+(?:the\s+)?(?:sony\s+)?(?:ps\s?5|playstation\s?5))"
+                               r"(?=.*\b(?:ps\s?5|playstation\s?5|playstation\s+consoles?)\b)"
+                               r".*\b(?:consoles?|system|slim|digital edition|disc edition|ps\s?5\s?pro|"
+                               r"playstation\s?5\s?pro|(?:ps\s?5|playstation\s?5)\s+(?:digital(?!\s+(?:editions|"
+                               r"downloads?|games?|deluxe|versions?)\b|\s*[)\]])|disc|\d{3,4}\s?(?:gb|tb)))\b"),
+        ("Controllers & accessories", r"\bdualsense\b|controller|headset|earbuds|\bpulse\b|charg|\bstand\b|\bssd\b|"
+                                      r"storage|disc drive|\bportal\b|psvr|\bvr\s?2\b|\bcamera\b|\bremote\b|\bskins?\b|"
+                                      r"\bcovers?\b|faceplate|\bcase\b|cooling|\bfans?\b|\bcables?\b|\bhdmi\b|"
+                                      r"\bdock\b|accessor|\bkit\b|heatsink|\bnvme\b|\bm\.2\b|\bmounts?\b|\bholders?\b|"
+                                      r"\bwheels?\b|fight ?stick|arcade stick|\bspeakers?\b|\bmonitors?\b"),
+        ("PS Plus & gift cards", r"\bps\s?plus\b|\bplaystation (?:plus|network)\b|\bpsn\s+(?:gift|card|credit|code)|"
+                                 r"gift ?card|\bwallet\b|\bmembership\b|\bstore credit\b"),
+        ("Game sales", PS5_SALE + r"|\b(?:psn|ps store|playstation(?: store)?)(?:['’]s)?(?:\s+[\w'’]+){0,5}\s+"
+                                   r"(?:sale|deals)\b|\bmegathread\b"),
+        ("Games & other", r".")],
     "Team gear sales": [("NFL", r"\bnfl\b"), ("MLB", r"\bmlb\b"), ("NBA", r"\bnba\b"), ("NHL", r"\bnhl\b"),
                         ("College", r"\bcollege\b|\bncaa\b"), ("Store-wide", r".")],
     # Overlapping filters (see WATCH_SUB_MULTI): an NYC gym with courts is under both NYC and Basketball courts.
@@ -225,13 +324,18 @@ SLICKDEALS_CLOTHING_QUERIES = [
 ]
 SLICKDEALS_GENERAL_QUERIES = [
     "black friday", "cyber monday", "early black friday", "price mistake", "all time low", "lowest price",
-    # the rest of the season the site runs through (to 2027-01-17); added 2026-11-27
+    # the rest of the holiday season, after Black Friday (added 2026-11-27)
     "cyber week", "green monday", "holiday sale", "after christmas", "winter clearance", "end of season sale",
     "gift card deal",
     # broad "best deal period" coverage outside clothing
     "tv", "laptop", "airpods", "ipad", "headphones", "nintendo switch", "ps5", "xbox", "ssd", "monitor",
     # Switch 2 and the big Nintendo games (added 2026-11-26: "nintendo switch" alone missed the Switch 2 bundles)
     "switch 2", "nintendo switch 2", "mario kart", "zelda", "pokemon", "joy-con",
+    # Switch and PS5, as close as possible (2026-12-22, owner). Each checked that day: 14-25 of the 25 newest posts
+    # are gaming deals.
+    "switch oled", "switch lite", "eshop", "amiibo", "nintendo switch online", "switch 2 bundle",
+    "playstation 5", "ps5 pro", "ps5 slim", "ps5 console", "dualsense", "ps plus", "playstation plus",
+    "playstation portal", "psn", "playstation store", "psvr2",
     # WATCH items (see top of file). Not "lids" (storage-container lids) or "new era" (nothing relevant).
     "air force 1", "af1", "detroit lions", "detroit tigers", "detroit pistons", "detroit red wings", "fanatics",
     "mitchell & ness",
@@ -291,6 +395,17 @@ FEEDS = [
     {"name": "Dappered", "kind": "deal", "boost": 2, "url": "https://dappered.com/feed/"},
     {"name": "TechBargains", "kind": "deal", "boost": 0, "url": "https://www.techbargains.com/rss.xml"},
     {"name": "DealNews Electronics", "kind": "deal", "boost": 0, "url": "https://www.dealnews.com/c142/Electronics/?rss=1"},
+    # Switch and PS5 (2026-12-22, owner: "as dialed in as possible"). Checked that day: DealNews Video Games 13 of 20
+    # posts gaming; 9to5Toys' Nintendo / games / PlayStation guides 42/50, 32/50, 27/29 (c197 is NOT video games:
+    # it serves tools; Deku Deals refuses scripts; camelcamelcamel's video-game node isn't video games).
+    {"name": "DealNews Video Games", "kind": "deal", "boost": 0,
+     "url": "https://www.dealnews.com/c191/Electronics/Video-Games/?rss=1"},
+    {"name": "9to5Toys Nintendo", "kind": "deal", "boost": 0, "url": "https://9to5toys.com/guides/nintendo/feed/"},
+    {"name": "9to5Toys Games", "kind": "deal", "boost": 0, "url": "https://9to5toys.com/guides/games/feed/"},
+    {"name": "9to5Toys PlayStation", "kind": "deal", "boost": 0, "url": "https://9to5toys.com/guides/playstation/feed/"},
+    # news sites whose deal guides ("60+ Of The Best Switch 1 & 2 Games Discounted ...") are kept as sale articles
+    {"name": "Nintendo Life", "kind": "article", "boost": 0, "url": "https://www.nintendolife.com/feeds/latest"},
+    {"name": "Push Square", "kind": "article", "boost": 0, "url": "https://www.pushsquare.com/feeds/latest"},
     {"name": "DealNews Computers", "kind": "deal", "boost": 0, "url": "https://www.dealnews.com/c39/Computers/?rss=1"},
     {"name": "DealNews Home", "kind": "deal", "boost": 0, "url": "https://www.dealnews.com/c196/Home-Garden/?rss=1"},
     {"name": "DealCatcher", "kind": "deal", "boost": 0, "url": "https://www.dealcatcher.com/rss"},
